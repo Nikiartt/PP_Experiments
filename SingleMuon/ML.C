@@ -13,13 +13,43 @@
 #include <unordered_set>
 #include <iomanip>
 #include <set>
+#include <random>
+#include <TFile.h>
+#include <TTree.h>
 #include <TParameter.h>
+#include <filesystem>
 
-static const std::string LOG_FILE = "log.txt";
+static std::string LOG_FILE = "log.txt";
 using Clock = std::chrono::steady_clock;
 static Clock::time_point EXECUTION_START_TIME = Clock::now();
 
-void resetLog() { std::ofstream(LOG_FILE, std::ios::trunc) << "Drell-Yan log\n\n"; }
+void resetLog()
+{
+    namespace fs = std::filesystem;
+    const fs::path logDirectory{"NN_logs"};
+    fs::create_directories(logDirectory);
+
+    const std::regex pattern(R"(^logNN([0-9]+)\.txt$)");
+    unsigned long long highestIndex = 0;
+
+    for (const auto& entry : fs::directory_iterator(logDirectory)) {
+        if (!entry.is_regular_file()) continue;
+
+        std::smatch match;
+        const std::string filename = entry.path().filename().string();
+        if (std::regex_match(filename, match, pattern))
+            highestIndex = std::max(highestIndex, std::stoull(match[1].str()));
+    }
+
+    const unsigned long long nextIndex = highestIndex + 1;
+    LOG_FILE = (logDirectory / ("logNN" + std::to_string(nextIndex) + ".txt")).string();
+
+    std::ofstream output(LOG_FILE, std::ios::trunc);
+    if (!output)
+        throw std::runtime_error("Cannot create NN log file: " + LOG_FILE);
+
+    output << "Drell-Yan NN run " << nextIndex << "\n\n";
+}
 void resetExecutionTimer() { EXECUTION_START_TIME = Clock::now(); }
 double getElapsedSeconds() { return std::chrono::duration<double>(Clock::now() - EXECUTION_START_TIME).count(); }
 void logElapsedTime(const std::string& s) { std::ofstream(LOG_FILE, std::ios::app) << s << " elapsed time: " << getElapsedSeconds() << " s\n"; }
@@ -513,6 +543,207 @@ std::vector<std::string> getBdtFeatureNames(size_t maxMuons) {
     return f;
 }
 
+bool isDiscreteSmoteFeature(const std::string& name)
+{
+    return name == "MuonCount" || name == "HLT_IsoMu24_f" ||
+           name == "HasMuonTrigger" ||
+           name.find("_exists") != std::string::npos ||
+           name.find("_charge") != std::string::npos ||
+           name.find("_isGlobal") != std::string::npos ||
+           name.find("_nStations") != std::string::npos ||
+           name.find("_nTrackerLayers") != std::string::npos;
+}
+
+struct SmoteRow {
+    std::vector<Float_t> values;
+    bool isSignal = false;
+    ULong64_t index = 0;
+};
+
+void CreateSmoteTrainingFile(
+    ROOT::RDF::RNode source,
+    const std::vector<std::string>& features,
+    const std::string& outputFile,
+    size_t kNeighbors,
+    double targetSignalToBackgroundRatio,
+    unsigned randomSeed)
+{
+    if (features.empty() || kNeighbors == 0)
+        throw std::runtime_error("SMOTE needs features and at least one neighbor");
+    if (!std::isfinite(targetSignalToBackgroundRatio) ||
+        targetSignalToBackgroundRatio <= 0.0 ||
+        targetSignalToBackgroundRatio > 1.0)
+        throw std::runtime_error("SMOTE target ratio must be in (0, 1]");
+
+    std::vector<ROOT::RDF::RResultPtr<std::vector<Float_t>>> columns;
+    for (const auto& feature : features) {
+        if (!source.HasColumn(feature))
+            throw std::runtime_error("SMOTE training input is missing feature: " + feature);
+        columns.emplace_back(source.Take<Float_t>(feature));
+    }
+    auto labels = source.Take<bool>("IsDyProcess");
+    auto indices = source.Take<ULong64_t>("Index");
+
+    std::vector<ROOT::RDF::RResultHandle> actions;
+    for (auto& column : columns) actions.emplace_back(column);
+    actions.emplace_back(labels);
+    actions.emplace_back(indices);
+    ROOT::RDF::RunGraphs(actions);
+
+    std::vector<SmoteRow> rows;
+    std::vector<size_t> trueRows, falseRows;
+
+    for (size_t r = 0; r < labels->size(); ++r) {
+        SmoteRow row;
+        row.values.resize(features.size());
+        row.isSignal = labels->at(r);
+        row.index = indices->at(r);
+
+        bool finite = true;
+        for (size_t f = 0; f < features.size(); ++f) {
+            row.values[f] = columns[f]->at(r);
+            finite = finite && std::isfinite(row.values[f]);
+        }
+        if (!finite) continue;
+
+        const size_t storedRow = rows.size();
+        rows.push_back(std::move(row));
+        if (rows.back().isSignal) trueRows.push_back(storedRow);
+        else falseRows.push_back(storedRow);
+    }
+
+    if (trueRows.empty() || falseRows.empty())
+        throw std::runtime_error("SMOTE input must contain both classes");
+
+    const double currentRatio =
+        static_cast<double>(trueRows.size()) / falseRows.size();
+
+    std::vector<size_t> smoteRows;
+    bool syntheticIsSignal = false;
+    size_t targetClassCount = 0;
+
+    if (currentRatio < targetSignalToBackgroundRatio) {
+        smoteRows = trueRows;
+        syntheticIsSignal = true;
+        targetClassCount = static_cast<size_t>(std::ceil(
+            targetSignalToBackgroundRatio * falseRows.size()));
+    } else if (currentRatio > targetSignalToBackgroundRatio) {
+        smoteRows = falseRows;
+        syntheticIsSignal = false;
+        targetClassCount = static_cast<size_t>(std::ceil(
+            trueRows.size() / targetSignalToBackgroundRatio));
+    }
+
+    const size_t syntheticCount =
+        targetClassCount > smoteRows.size() ? targetClassCount - smoteRows.size() : 0;
+
+    std::vector<double> mean(features.size(), 0.0), scale(features.size(), 1.0);
+    for (const auto& row : rows)
+        for (size_t f = 0; f < features.size(); ++f)
+            mean[f] += row.values[f];
+    for (double& value : mean) value /= static_cast<double>(rows.size());
+
+    for (size_t f = 0; f < features.size(); ++f) {
+        double variance = 0.0;
+        for (const auto& row : rows) {
+            const double delta = row.values[f] - mean[f];
+            variance += delta * delta;
+        }
+        scale[f] = std::max(1e-6, std::sqrt(variance / rows.size()));
+    }
+
+    std::vector<std::vector<size_t>> nearest(smoteRows.size());
+    if (syntheticCount > 0) {
+        if (kNeighbors >= smoteRows.size())
+            throw std::runtime_error("SMOTE k must be smaller than the class being oversampled");
+
+        for (size_t i = 0; i < smoteRows.size(); ++i) {
+            std::vector<std::pair<double, size_t>> distances;
+            distances.reserve(smoteRows.size() - 1);
+
+            for (size_t j = 0; j < smoteRows.size(); ++j) {
+                if (i == j) continue;
+                double distance2 = 0.0;
+                for (size_t f = 0; f < features.size(); ++f) {
+                    const double delta =
+                        (rows[smoteRows[i]].values[f] - rows[smoteRows[j]].values[f]) / scale[f];
+                    distance2 += delta * delta;
+                }
+                distances.emplace_back(distance2, j);
+            }
+
+            std::partial_sort(
+                distances.begin(), distances.begin() + kNeighbors, distances.end(),
+                [](const auto& a, const auto& b) {
+                    return a.first < b.first || (a.first == b.first && a.second < b.second);
+                });
+            for (size_t n = 0; n < kNeighbors; ++n)
+                nearest[i].push_back(distances[n].second);
+        }
+    }
+
+    TFile output(outputFile.c_str(), "RECREATE");
+    if (output.IsZombie())
+        throw std::runtime_error("Cannot create SMOTE training file: " + outputFile);
+    output.cd();
+
+    TTree tree("Events", "SMOTE training data");
+    std::vector<Float_t> branchValues(features.size(), 0.0f);
+    Bool_t label = false;
+    ULong64_t index = 0;
+
+    for (size_t f = 0; f < features.size(); ++f)
+        tree.Branch(features[f].c_str(), &branchValues[f]);
+    tree.Branch("IsDyProcess", &label);
+    tree.Branch("Index", &index);
+
+    auto fillRow = [&](const std::vector<Float_t>& values, bool isSignal, ULong64_t rowIndex) {
+        std::copy(values.begin(), values.end(), branchValues.begin());
+        label = static_cast<Bool_t>(isSignal);
+        index = rowIndex;
+        tree.Fill();
+    };
+
+    std::unordered_set<ULong64_t> usedIndices;
+    for (const auto& row : rows) {
+        usedIndices.insert(row.index);
+        fillRow(row.values, row.isSignal, row.index);
+    }
+
+    std::mt19937_64 rng(randomSeed);
+    std::uniform_int_distribution<size_t> chooseBase(0, smoteRows.size() - 1);
+    std::uniform_int_distribution<size_t> chooseNeighbor(0, kNeighbors - 1);
+    std::uniform_real_distribution<double> interpolate(0.0, 1.0);
+
+    for (size_t n = 0; n < syntheticCount; ++n) {
+        const size_t baseLocal = chooseBase(rng);
+        const auto& base = rows[smoteRows[baseLocal]];
+        const auto& neighbor = rows[smoteRows[nearest[baseLocal][chooseNeighbor(rng)]]];
+        const double alpha = interpolate(rng);
+
+        std::vector<Float_t> synthetic(features.size());
+        for (size_t f = 0; f < features.size(); ++f) {
+            synthetic[f] = isDiscreteSmoteFeature(features[f])
+                ? base.values[f]
+                : static_cast<Float_t>(base.values[f] + alpha * (neighbor.values[f] - base.values[f]));
+        }
+
+        ULong64_t syntheticIndex = mix64(
+            static_cast<ULong64_t>(randomSeed) ^
+            (static_cast<ULong64_t>(n) + 0x9e3779b97f4a7c15ULL));
+        while (!usedIndices.insert(syntheticIndex).second)
+            syntheticIndex = mix64(syntheticIndex + 1ULL);
+
+        fillRow(synthetic, syntheticIsSignal, syntheticIndex);
+    }
+
+    tree.Write();
+    output.Close();
+
+    logValue("SMOTE training rows before augmentation", rows.size());
+    logValue("SMOTE synthetic true rows added", syntheticCount);
+    logValue("SMOTE training file", outputFile);
+}
 
 //REAL DATA LUMINOSITY NORMALIZATION FOR PROPER COMPARISON START
 using LumiRange = std::pair<unsigned, unsigned>;
@@ -1075,14 +1306,11 @@ void MlRun()
     // logNN114 nnHiddenLayers = {128, 64, 32} data 5%/10%  useMomentumOptim = true; nnMomentumSGDMomentum = 0.9;  nnNegativeClassWeight = 29.0; nnPositiveClassWeight = 1.0; precision: 0.967716
     // logNN115 nnHiddenLayers = {128, 64, 32} data 5%/10%  useRMSpropOptim = true; nnRMSpropAlpha = 0.99; nnRMSpropMomentum = 0.0;  nnNegativeClassWeight = 29.0; nnPositiveClassWeight = 1.0; precision:  0.949991 - 0.987923 (Chaotic)
     // logNN116 Return back to best stable. General precision: 0.978
-    // logNN117
-    // logNN118
-    // logNN119
-    // logNN120
+
 
 
     //NN PARAMETERS
-    const std::vector<int64_t> nnHiddenLayers = {128, 64, 32};
+    const std::vector<int64_t> nnHiddenLayers = {128, 128, 64, 32};
     const unsigned int nnNumberOfEpochs = 100;
     const int64_t nnBatchSize = 1024;
     const double nnLearningRate = 0.0007;
@@ -1091,19 +1319,21 @@ void MlRun()
     const unsigned int nnRandomSeed = 1;
     const double nnDecisionThreshold = 0.5;
 
+
     const bool useSGDOptim = false;
     const bool useMomentumOptim = false;
     const bool useRMSpropOptim = false;
-    const bool useAdamOptim = true;
-    const bool useAdamWOptim = false;
+    const bool useAdamOptim = false;
+    const bool useAdamWOptim = true;
 
-    const double nnSGDMomentum = 0.0;        // Used by SGD.
+
+    const double nnSGDMomentum = 0.0;         // Used by SGD.
     const double nnMomentumSGDMomentum = 0.9; // Used by Momentum SGD.
     const double nnRMSpropAlpha = 0.99;
     const double nnRMSpropMomentum = 0.0;
-    const double nnAdamBeta1 = 0.9;//controls how much historical gradient information is retained
-    const double nnAdamBeta2 = 0.999; //controls the decay rate of historical squared gradients
-    const double nnAdamWBeta1 = 0.90;
+    const double nnAdamBeta1 = 0.9;           //controls how much historical gradient information is retained
+    const double nnAdamBeta2 = 0.999;         //controls the decay rate of historical squared gradients
+    const double nnAdamWBeta1 = 0.60;
     const double nnAdamWBeta2 = 0.999;
 
     const int nnSelectedOptimizerCount =
@@ -1120,15 +1350,15 @@ void MlRun()
         useAdamOptim ? "Adam" : "AdamW";
     
     //Saving intermediate models with high precision
-    double TrainMaxPrecision = 0.985;
+    double TrainMaxAccuracy = 0.992;
     //Early Stoping
     const bool nnUseEarlyStopping = true;
-    const unsigned int nnEarlyStoppingPatience = 12;
+    const unsigned int nnEarlyStoppingPatience = 8;
     const double nnEarlyStoppingMinDelta = 0.0001;
     //Weighted BCE
     const bool nnUseWeightedBce = true;
     const double nnPositiveClassWeight = 1.0;
-    const double nnNegativeClassWeight = 20.0;
+    const double nnNegativeClassWeight = 1.0;
     
     // Focal-loss parameters (used only when nnUseFocalLoss is true).
     const bool nnUseFocalLoss = false;
@@ -1145,8 +1375,7 @@ void MlRun()
         nnModelFile += "_FocalAlpha" + std::to_string(nnFocalAlpha) +
                     "_Gamma" + std::to_string(nnFocalGamma);
     } else if (nnUseWeightedBce) {
-        nnModelFile += "_WeightedBCE_Pos" + std::to_string(nnPositiveClassWeight) +
-                    "_Neg" + std::to_string(nnNegativeClassWeight);
+        nnModelFile += "_WeightedBCE";
     }
     nnModelFile += ".pt";
 
@@ -1188,6 +1417,11 @@ void MlRun()
 
     
     const bool PrepareLocalData = false; // Set true once to rebuild the local MC files.
+    const bool UseSMOTE = false;
+    const size_t SmoteKNeighbors = 5;
+    const double SmoteTargetRatio = 1.0; // Target IsDyProcess=true / background ratio.
+    const unsigned SmoteRandomSeed = 1;
+
     const std::string localDir = "MlTemp/PreparedDY";
     auto percentTag = [](double value) {
         std::ostringstream text;
@@ -1196,13 +1430,23 @@ void MlRun()
         std::replace(tag.begin(), tag.end(), '.', 'p');
         return tag;
     };
-    const std::string settings =
+
+    const std::string baseSettings =
         std::to_string(DevelopmentFilesPerSample) + "files_D" +
         percentTag(DatasetUsagePercentage) + "pct_V" +
         percentTag(ValidationUsagePercentage) + "pct_E" +
         percentTag(EvaluationUsagePercentage) + "pct";
+    const std::string smoteTag = UseSMOTE
+        ? "_smote_k" + std::to_string(SmoteKNeighbors) +
+        "_ratio" + percentTag(SmoteTargetRatio) +
+        "_seed" + std::to_string(SmoteRandomSeed)
+        : "";
+    const std::string settings = baseSettings + smoteTag;
 
     const std::string trainFile = localDir + "/DY_train_" + settings + ".root";
+    const std::string rawTrainFile = UseSMOTE
+        ? localDir + "/DY_train_" + settings + "_preSmote.root"
+        : trainFile;
     const std::string validationFile = localDir + "/DY_validation_" + settings + ".root";
     const std::string evaluationFile = localDir + "/DY_test_" + settings + ".root";
     const std::vector<double> crossSectionsPb = {
@@ -1239,13 +1483,22 @@ void MlRun()
                                              "; run with PrepareLocalData = true");
             };
 
-            if (readInt("PreparedSchemaVersion") != 1 ||
+            if (readInt("PreparedSchemaVersion") != (UseSMOTE ? 2 : 1) ||
                 readInt("DevelopmentMode") != static_cast<int>(DevelopmentMode) ||
                 readInt("DevelopmentFilesPerSample") != static_cast<int>(DevelopmentFilesPerSample) ||
                 readInt("MaxMuons") != static_cast<int>(MaxMuons) ||
                 readInt("SplitSeed") != static_cast<int>(randomSeed))
                 throw std::runtime_error("Prepared data settings changed; run with PrepareLocalData = true");
 
+            if (UseSMOTE) {
+                if (readInt("SmoteEnabled") != 1 ||
+                    readInt("SmoteKNeighbors") != static_cast<int>(SmoteKNeighbors) ||
+                    readInt("SmoteRandomSeed") != static_cast<int>(SmoteRandomSeed))
+                    throw std::runtime_error("Prepared SMOTE settings changed; run with PrepareLocalData = true");
+                checkDouble("SmoteTargetRatio", SmoteTargetRatio);
+            }
+            
+                    
             checkDouble("TrainingFraction", trainingFraction);
             checkDouble("DatasetUsagePercentage", DatasetUsagePercentage);
             checkDouble("ValidationUsagePercentage", ValidationUsagePercentage);
@@ -1264,37 +1517,32 @@ void MlRun()
         ROOT::RDataFrame train("Events", trainFile);
         ROOT::RDataFrame validation("Events", validationFile);
         ROOT::RDataFrame evaluation("Events", evaluationFile);
-        for (const char* column : {"Index", "IsDyProcess", "FILE_CLASSIFICATOR",
-                                   "HLT_IsoMu24", "genWeight", "Muon_pt", "Muon_eta", "Muon_phi"})
-            if (!train.HasColumn(column) || !validation.HasColumn(column) ||
-                !evaluation.HasColumn(column))
-                throw std::runtime_error(std::string("Prepared MC files lack ") + column);
 
         std::string nnModel, bdtModel;
-        // if (UseNeuralNetwork) {
-        //     nnModel = trainDrellYanNn(
-        //         features, train, validation, nnModelFile, nnHiddenLayers,
-        //         nnNumberOfEpochs, nnBatchSize, nnLearningRate, nnWeightDecay,
-        //         useSGDOptim, useMomentumOptim, useRMSpropOptim, useAdamOptim, useAdamWOptim,
-        //         nnSGDMomentum, nnMomentumSGDMomentum, nnRMSpropAlpha, nnRMSpropMomentum,
-        //         nnAdamBeta1, nnAdamBeta2, nnAdamWBeta1, nnAdamWBeta2,
-        //         nnDropoutProbability, nnRandomSeed, 100.0, numberOfThreads,
-        //         nnDecisionThreshold, TrainMaxPrecision, nnUseEarlyStopping,
-        //         nnEarlyStoppingPatience, nnEarlyStoppingMinDelta,
-        //         nnUseWeightedBce, nnPositiveClassWeight, nnNegativeClassWeight,
-        //         nnUseFocalLoss, nnFocalAlpha, nnFocalGamma);
-        //     logValue("Trained NN model", nnModel);
-        // }
-        // if (UseBDT) {
-        //     bdtModel = trainDrellYanBdt(
-        //         features, train, validation,
-        //         "MlTemp/TMVA_DY_training.root", "MlTemp/BDT_training_history.root",
-        //         "DrellYanClassification.weights.xml", "BDTG", "DY_BDT_dataset",
-        //         numberOfTrees, maximumDepth, minimumNodeSizePercent,
-        //         baggedSampleFraction, numberOfCuts, shrinkage, randomSeed,
-        //         100.0, numberOfThreads);
-        //     logValue("Trained BDT model", bdtModel);
-        // }
+        if (UseNeuralNetwork) {
+            nnModel = trainDrellYanNn(
+                features, train, validation, nnModelFile, nnHiddenLayers,
+                nnNumberOfEpochs, nnBatchSize, nnLearningRate, nnWeightDecay,
+                useSGDOptim, useMomentumOptim, useRMSpropOptim, useAdamOptim, useAdamWOptim,
+                nnSGDMomentum, nnMomentumSGDMomentum, nnRMSpropAlpha, nnRMSpropMomentum,
+                nnAdamBeta1, nnAdamBeta2, nnAdamWBeta1, nnAdamWBeta2,
+                nnDropoutProbability, nnRandomSeed, 100.0, numberOfThreads,
+                nnDecisionThreshold, TrainMaxAccuracy , nnUseEarlyStopping,
+                nnEarlyStoppingPatience, nnEarlyStoppingMinDelta,
+                nnUseWeightedBce, nnPositiveClassWeight, nnNegativeClassWeight,
+                nnUseFocalLoss, nnFocalAlpha, nnFocalGamma);
+            logValue("Trained NN model", nnModel);
+        }
+        if (UseBDT) {
+            bdtModel = trainDrellYanBdt(
+                features, train, validation,
+                "MlTemp/TMVA_DY_training.root", "MlTemp/BDT_training_history.root",
+                "DrellYanClassification.weights.xml", "BDTG", "DY_BDT_dataset",
+                numberOfTrees, maximumDepth, minimumNodeSizePercent,
+                baggedSampleFraction, numberOfCuts, shrinkage, randomSeed,
+                100.0, numberOfThreads);
+            logValue("Trained BDT model", bdtModel);
+        }
 
 
         // Shared remote real-data loading and feature preparation for both models.
@@ -1333,18 +1581,14 @@ void MlRun()
             throw std::runtime_error("Real-data and MC feature lists differ");
 
 
-        // if (CreateMcRealDataFractionPlots) { //here this place is incorect sine we do not apply full filter.
-        //     createMlMcRealDataFractionPlots(evaluation, realFeatures.df, mcScales, trainingFraction);
-        // }  
-
         PredictionResult nnPrediction, bdtPrediction;
         if (UseNeuralNetwork) {
             nnPrediction = evaluateDrellYanNn(
                 features,
                 evaluation,
                 realFeatures.df,
-                // nnModel,
-                "MlTemp/DrellYan_NN_Layers{128.64.32}_Precision0.991984_Epoch47_BEST2026_11_17.pt",
+                nnModel,
+                // "MlTemp/DrellYan_NN_Layers{128.64.32}_Precision0.991984_Epoch47_BEST2026_11_17.pt",
                 nnDecisionThreshold,
                 EvaluationUsagePercentage,
                 HistogramUsagePercentage,
@@ -1360,8 +1604,8 @@ void MlRun()
                 features,
                 evaluation,
                 realFeatures.df,
-                // bdtModel,
-                "MlTemp/DY_BDT_dataset/weights/DrellYanClassification.weights.xml_BDTG.weights.xml",
+                bdtModel,
+                // "MlTemp/DY_BDT_dataset/weights/DrellYanClassification.weights.xml_BDTG.weights.xml",
                 "BDTG",
                 decisionThreshold,
                 EvaluationUsagePercentage,
@@ -1444,41 +1688,19 @@ void MlRun()
         {"SourceFileId", "run", "luminosityBlock", "event"}
     );
 
-    auto filteredDyEvents = HLT_IsoMu24_pT_n_filter(dfWithKey.Filter("FILE_CLASSIFICATOR == 1"));
+    auto filteredMcEvents = HLT_IsoMu24_pT_n_filter(dfWithKey);
 
-    auto passedDyKeysResult = filteredDyEvents.Take<ROOT::VecOps::RVec<ULong64_t>>("EventKeyParts");
-
-    const auto& passedRows = *passedDyKeysResult;
-
-    auto passedDyKeys = std::make_shared<std::unordered_set<EventKey, EventKeyHash>>();
-
-    passedDyKeys->reserve(passedRows.size() * 2);
-
-    for (const auto& row : passedRows) {
-        passedDyKeys->insert({
-            static_cast<UInt_t>(row[0]),
-            static_cast<UInt_t>(row[1]),
-            static_cast<UInt_t>(row[2]),
-            row[3]
-        });
-    }
-
-    //Events that fail filter remain available in dfWithKey. So labeledDyDf contains all events from all loaded files
-    auto labeledDyDf = dfWithKey
+    auto labeledMcDf = filteredMcEvents
         .Define("IsDyProcess",
-            [passedDyKeys](UInt_t fileId, UInt_t run, UInt_t lumi, ULong64_t event, UInt_t fileClass) {
-                if (fileClass != 1) return false;
-                return passedDyKeys->find({fileId, run, lumi, event}) != passedDyKeys->end();
-            },
-            {"SourceFileId", "run", "luminosityBlock", "event", "FILE_CLASSIFICATOR"})
-        .Filter("FILE_CLASSIFICATOR != 1 || IsDyProcess");//Adiitional filter that removes the IsDyProcess = 0
+            [](UInt_t fileClass) { return fileClass == 1; },
+            {"FILE_CLASSIFICATOR"});
 
-    auto bdtData = NormalizeToBdtDataFrame(labeledDyDf, MaxMuons);
+    auto bdtData = NormalizeToBdtDataFrame(labeledMcDf, MaxMuons);
 
 
     std::cout << "\n--- BDT DATA NORMALIZATION ---\n";
     std::cout << "Max muons per event: " << MaxMuons << '\n';
-    std::cout << "Input columns: " << labeledDyDf.GetColumnNames().size() << '\n';
+    std::cout << "Input columns: " << labeledMcDf.GetColumnNames().size() << '\n';
     std::cout << "Normalized columns: " << bdtData.df.GetColumnNames().size() << '\n';
     std::cout << "BDT scalar features: " << features.size() << '\n';
 
@@ -1538,7 +1760,7 @@ void MlRun()
         auto selectedTraining = trainingNode.Filter(selectTrain, {"Index"});
         auto savedTrain = selectedTraining
             .Filter([selectValidation](ULong64_t index) { return !selectValidation(index); }, {"Index"})
-            .Snapshot("Events", trainFile, columns, options);
+            .Snapshot("Events", rawTrainFile, columns, options);
         auto savedValidation = selectedTraining.Filter(selectValidation, {"Index"})
             .Snapshot("Events", validationFile, columns, options);
         auto savedEvaluation = testingNode.Snapshot("Events", evaluationFile, columns, options);
@@ -1546,6 +1768,13 @@ void MlRun()
         ROOT::RDF::RunGraphs(std::vector<ROOT::RDF::RResultHandle>{
             savedTrain, savedValidation, savedEvaluation
         });
+
+        if (UseSMOTE) {
+            ROOT::RDataFrame originalTrain("Events", rawTrainFile);
+            CreateSmoteTrainingFile(originalTrain, features, trainFile,
+                                    SmoteKNeighbors, SmoteTargetRatio, SmoteRandomSeed);
+        }
+
         if (mcFilesBySource.size() != crossSectionsPb.size())
             throw std::runtime_error("MC source and cross-section counts differ");
 
@@ -1565,7 +1794,13 @@ void MlRun()
                 throw std::runtime_error("Cannot write prepared-data metadata: " + path);
 
             metadata->cd();
-            TParameter<int>("PreparedSchemaVersion", 1).Write();
+            TParameter<int>("PreparedSchemaVersion", UseSMOTE ? 2 : 1).Write();
+            if (UseSMOTE) {
+                TParameter<int>("SmoteEnabled", 1).Write();
+                TParameter<int>("SmoteKNeighbors", static_cast<int>(SmoteKNeighbors)).Write();
+                TParameter<double>("SmoteTargetRatio", SmoteTargetRatio).Write();
+                TParameter<int>("SmoteRandomSeed", static_cast<int>(SmoteRandomSeed)).Write();
+            }
             TParameter<int>("DevelopmentMode", static_cast<int>(DevelopmentMode)).Write();
             TParameter<int>("DevelopmentFilesPerSample",
                             static_cast<int>(DevelopmentFilesPerSample)).Write();

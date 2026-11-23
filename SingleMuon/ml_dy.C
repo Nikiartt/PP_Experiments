@@ -2196,7 +2196,7 @@ std::string trainDrellYanNn(
     double datasetUsagePercentage,
     unsigned numberOfThreads,
     double decisionThreshold,
-    double& trainMaxPrecision,
+    double& trainMaxAccuracy,
     bool useEarlyStopping,
     unsigned earlyStoppingPatience,
     double earlyStoppingMinDelta,
@@ -2209,7 +2209,6 @@ std::string trainDrellYanNn(
 {
     std::cout << "trainDrellYanNn START\n";
     std::cout << "Features: " << features.size() << "\n";
-    std::cout << "Dataset usage: " << datasetUsagePercentage << "%\n";
 
     if (features.empty() || modelFile.empty())
         throw std::runtime_error("NN features and model file must not be empty");
@@ -2227,8 +2226,8 @@ std::string trainDrellYanNn(
         throw std::runtime_error("NN training/testing dataframe is missing Index");
     if (!std::isfinite(decisionThreshold) || decisionThreshold < 0.0 || decisionThreshold > 1.0)
         throw std::runtime_error("NN decision threshold must be in [0, 1]");
-    if (!std::isfinite(trainMaxPrecision) || trainMaxPrecision < 0.0 || trainMaxPrecision > 1.0)
-        throw std::runtime_error("TrainMaxPrecision must be in [0, 1]");
+    if (!std::isfinite(trainMaxAccuracy) || trainMaxAccuracy < 0.0 || trainMaxAccuracy > 1.0)
+        throw std::runtime_error("TrainMaxAccuracy must be in [0, 1]");
     if (useEarlyStopping && earlyStoppingPatience == 0)
         throw std::runtime_error("NN early-stopping patience must be positive");
     if (!std::isfinite(earlyStoppingMinDelta) || earlyStoppingMinDelta < 0.0)
@@ -2282,6 +2281,9 @@ std::string trainDrellYanNn(
     logElapsedTime("NN data loading END");
 
     const int64_t trainingEvents = training.inputs.size(0), testingEvents = testing.inputs.size(0);
+    logValue("NN training events total", trainingEvents);
+    logValue("NN training true events", training.signalEvents);
+    logValue("NN training negative events", trainingEvents - training.signalEvents);
     if (training.signalEvents == 0 || training.signalEvents == static_cast<ULong64_t>(trainingEvents))
         throw std::runtime_error("NN training sample does not contain both classes");
     if (testing.signalEvents == 0 || testing.signalEvents == static_cast<ULong64_t>(testingEvents))
@@ -2362,11 +2364,11 @@ std::string trainDrellYanNn(
             torch::nn::functional::BinaryCrossEntropyWithLogitsFuncOptions().weight(classWeights));
     };
 
-    auto calculateTestingMetrics = [&]() {
+        auto calculateTestingMetrics = [&]() {
         torch::NoGradGuard noGrad;
         model->eval();
         double totalLoss = 0.0;
-        int64_t truePositive = 0, falsePositive = 0;
+        int64_t truePositive = 0, falsePositive = 0, trueNegative = 0;
 
         for (int64_t start = 0; start < testingEvents;) {
             const int64_t count = std::min(batchSize, testingEvents - start);
@@ -2376,15 +2378,22 @@ std::string trainDrellYanNn(
             if (!std::isfinite(value)) throw std::runtime_error("NN testing loss is non-finite");
 
             auto predicted = torch::ge(torch::sigmoid(logits), decisionThreshold);
-            truePositive += torch::logical_and(predicted, torch::gt(labels, 0.5)).sum().item<int64_t>();
-            falsePositive += torch::logical_and(predicted, torch::le(labels, 0.5)).sum().item<int64_t>();
+            auto actualPositive = torch::gt(labels, 0.5);
+            auto actualNegative = torch::le(labels, 0.5);
+
+            truePositive += torch::logical_and(predicted, actualPositive).sum().item<int64_t>();
+            falsePositive += torch::logical_and(predicted, actualNegative).sum().item<int64_t>();
+            trueNegative += torch::logical_and(torch::logical_not(predicted), actualNegative)
+                                .sum().item<int64_t>();
             totalLoss += value * count;
             start += count;
         }
 
+        const double accuracy =
+            static_cast<double>(truePositive + trueNegative) / testingEvents;
         const double precision = truePositive + falsePositive > 0
             ? static_cast<double>(truePositive) / (truePositive + falsePositive) : 0.0;
-        return std::make_pair(totalLoss / testingEvents, precision);
+        return std::make_tuple(totalLoss / testingEvents, accuracy, precision);
     };
 
     logLine("\n--- NN TRAINING HISTORY ---");
@@ -2400,8 +2409,7 @@ std::string trainDrellYanNn(
         lossTag = "_FocalAlpha" + std::to_string(focalAlpha) +
                 "_Gamma" + std::to_string(focalGamma);
     } else if (useWeightedBce) {
-        lossTag = "_WeightedBCE_Pos" + std::to_string(positiveClassWeight) +
-                "_Neg" + std::to_string(negativeClassWeight);
+        lossTag = "_WeightedBCE";
     }
 
     for (size_t i = 0; i < hiddenLayers.size(); ++i) {
@@ -2456,30 +2464,32 @@ std::string trainDrellYanNn(
         }
 
         const double trainingLoss = totalLoss / trainingEvents;
-        const auto [testingLoss, precision] = calculateTestingMetrics();
+        const auto [testingLoss, testingAccuracy, precision] = calculateTestingMetrics();
         trainingLossGraph.SetPoint(epoch, epoch + 1, trainingLoss);
         testingLossGraph.SetPoint(epoch, epoch + 1, testingLoss);
         precisionGraph.SetPoint(epoch, epoch + 1, precision);
 
         std::cout << "Epoch " << epoch + 1 << "/" << numberOfEpochs
-                << " training loss: " << trainingLoss << " testing loss: " << testingLoss
-                << " testing precision: " << precision << "\n";
+                  << " training loss: " << trainingLoss << " testing loss: " << testingLoss
+                  << " testing precision: " << precision 
+                  << " testing accuracy: " << testingAccuracy << "\n";
         logValue("NN epoch", epoch + 1);
         logValue("NN mean training batch loss", trainingLoss);
         logValue("NN testing loss", testingLoss);
+        logValue("NN testing accuracy", testingAccuracy);
         logValue("NN testing precision", precision);
 
-        if (precision > trainMaxPrecision) {
-            trainMaxPrecision = precision;
+        if (testingAccuracy > trainMaxAccuracy) {
+            trainMaxAccuracy = testingAccuracy;
 
             const std::string checkpointFile =
                 "MlTemp/DrellYan_NN_Optimizer" + optimizerName + "_Layers{" + layerTag +
-                "}_Precision" + std::to_string(trainMaxPrecision) + "_Epoch" +
+                "}_Accuracy" + std::to_string(testingAccuracy) + "_Epoch" +
                 std::to_string(epoch + 1) + lossTag + ".pt";
 
             saveModelCheckpoint(checkpointFile);
-            logValue("NN record-high precision checkpoint", checkpointFile);
-            logValue("NN TrainMaxPrecision", trainMaxPrecision);
+            logValue("NN record-high accuracy checkpoint", checkpointFile);
+            logValue("NN TrainMaxAccuracy", trainMaxAccuracy);
         }
 
         if (useEarlyStopping) {
@@ -2728,14 +2738,14 @@ PredictionResult evaluateDrellYanNn(
             return (index * 3571ULL + randomSeed) % 10000ULL < histogramKeepThreshold;
         }, {"Index"});
 
-    // CreateBdtPredictionHistograms(histogramDf, selectedIndices, "nn"); //Not needed
-    // CreateBdtFalseHistograms(evaluationDf, rejectedIndices, trueNegative, falseNegative,
-    //                          falseHistogramUsagePercentage, randomSeed, "nn");
-    // CreateBdtDifferenceHistograms(histogramDf, selectedIndices);
-    // CreateBackgroundPredictionHistograms(testingDf, selectedIndices, backgroundFilesPaths);
-    // CreateBdtPositiveSourceHistograms(evaluationDf, selectedIndices, backgroundFilesPaths);
-    // CreateBdtRejectedSourceHistograms(evaluationDf, rejectedIndices, backgroundFilesPaths);
-    // CreateEvaluationDataHistograms(testingDf);
+    CreateBdtPredictionHistograms(histogramDf, selectedIndices, "nn"); //Not needed
+    CreateBdtFalseHistograms(evaluationDf, rejectedIndices, trueNegative, falseNegative,
+                             falseHistogramUsagePercentage, randomSeed, "nn");
+    CreateBdtDifferenceHistograms(histogramDf, selectedIndices);
+    CreateBackgroundPredictionHistograms(testingDf, selectedIndices, backgroundFilesPaths);
+    CreateBdtPositiveSourceHistograms(evaluationDf, selectedIndices, backgroundFilesPaths);
+    CreateBdtRejectedSourceHistograms(evaluationDf, rejectedIndices, backgroundFilesPaths);
+    CreateEvaluationDataHistograms(testingDf);
     auto filteredRealEvaluationDf = realEvaluationDf.Filter(useEvaluationEvent, {"Index"});
     auto realDataPrediction = RunRealDataDrellYanNnPrediction(features, filteredRealEvaluationDf, model, decisionThreshold, batchSize);
 

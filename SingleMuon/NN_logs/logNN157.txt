@@ -1,0 +1,36 @@
+Drell-Yan NN run 157
+
+[NN model parameters]
+Method: LibTorch dense neural network
+Device: CPU
+Optimizer: AdamW
+Loss: BCEWithLogitsLoss
+Activation: ReLU
+Input normalization: Training mean and standard deviation
+Hidden layers: 4
+Hidden layer 1 neurons: 128
+Hidden layer 2 neurons: 128
+Hidden layer 3 neurons: 64
+Hidden layer 4 neurons: 32
+Epochs: 100
+Batch size: 1024
+Learning rate: 0.0007
+Weight decay: 0
+Dropout probability: 0
+Random seed: 1
+Decision threshold: 0.5
+Model file: MlTemp/DrellYan_NN_AdamW_WeightedBCE.pt
+Early stopping: 1
+Early stopping patience: 8
+Early stopping minimum validation-loss improvement: 0.0001
+Positive class weight: 1
+Negative class weight: 1
+Evaluation usage [%]: 10
+Loss: Weighted BCE
+Positive class weight: 1
+Negative class weight: 1
+--- CREATE TRAINING AND TESTING DATA ---
+SMOTE training rows before augmentation: 49500
+SMOTE synthetic true rows added: 8216
+SMOTE training file: MlTemp/PreparedDY/DY_train_4files_D5pct_V20pct_E10pct_smote_k5_ratio1_seed1.root
+Local NN datasets saved elapsed time: 469.473 s
