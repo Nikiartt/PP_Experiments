@@ -49,6 +49,8 @@
 #include <torch/optim/rmsprop.h>
 #include <torch/optim/adamw.h>
 #include <torch/serialize/archive.h>
+#include <array>
+#include <unordered_map>
 
 // Functions implemented in ML.C, after #include "ml_dy.C".
 ULong64_t mix64(ULong64_t x);
@@ -2055,6 +2057,292 @@ struct DrellYanNnImpl : torch::nn::Module {
 TORCH_MODULE(DrellYanNn);
 
 DrellYanNn loadDrellYanNn(
+    const std::vector<std::string>& features,
+    const std::string& modelFile);
+
+struct NnComparisonSpec {
+    const char* name;
+    const char* axis;
+    double min;
+    double max;
+    int bins;
+    double yMin;
+    double yMax;
+    bool logScale;
+};
+
+struct NnModelOutcomeBins {
+    std::string label;
+    std::vector<std::array<double, 4>> outcomes; // Per bin: TP, TN, FP, FN
+};
+
+struct NnPropertyComparison {
+    std::string name, axis;
+    double min = 0.0, max = 0.0;
+    int bins = 0;
+    double yMin = 0.0, yMax = 1.05;
+    bool logScale = false;
+    std::vector<NnModelOutcomeBins> models;
+};
+
+void SaveNnModelComparisonPlot(const NnPropertyComparison& plot)
+{
+    const std::string base = "NNS_" + plot.name + "_metrics";
+    const double width = (plot.max - plot.min) / plot.bins;
+    const char* metricNames[] = {"Accuracy", "Precision", "Recall"};
+    const double bottoms[] = {0.68, 0.35, 0.00};
+    const double tops[] = {1.00, 0.68, 0.35};
+    const int palette[] = {kBlue + 1, kRed + 1, kGreen + 2, kOrange + 7,
+                           kMagenta + 1, kCyan + 2, kViolet + 1, kGray + 2};
+    const size_t paletteSize = sizeof(palette) / sizeof(palette[0]);
+
+    TCanvas canvas((base + "_canvas").c_str(), "", 1250, 1100);
+    std::array<std::unique_ptr<TPad>, 3> pads;
+    std::array<std::unique_ptr<TH1D>, 3> frames;
+    std::array<std::vector<TGraph>, 3> points;
+    std::array<std::vector<std::vector<std::unique_ptr<TLine>>>, 3> steps;
+    std::array<std::unique_ptr<TLegend>, 3> legends;
+
+    for (int panel = 0; panel < 3; ++panel) {
+        pads[panel] = std::make_unique<TPad>(
+            (base + "_pad_" + std::to_string(panel)).c_str(), "",
+            0, bottoms[panel], 1, tops[panel]);
+        pads[panel]->SetLeftMargin(0.12);
+        pads[panel]->SetRightMargin(0.38);
+        pads[panel]->SetTopMargin(0.07);
+        pads[panel]->SetBottomMargin(panel == 2 ? 0.28 : 0.06);
+        pads[panel]->SetTicks(1, 1);
+        pads[panel]->SetLogy(plot.logScale);
+        pads[panel]->Draw();
+        pads[panel]->cd();
+
+        const std::string frameTitle =
+            ";" + std::string(panel == 2 ? plot.axis : "") + ";" + metricNames[panel];
+        frames[panel] = std::make_unique<TH1D>(
+            (base + "_frame_" + std::to_string(panel)).c_str(),
+            frameTitle.c_str(), plot.bins, plot.min, plot.max);
+        frames[panel]->SetDirectory(nullptr);
+        frames[panel]->SetStats(false);
+        frames[panel]->SetMinimum(plot.yMin);
+        frames[panel]->SetMaximum(plot.yMax);
+        frames[panel]->GetYaxis()->SetTitleSize(0.075);
+        frames[panel]->GetYaxis()->SetTitleOffset(0.75);
+        frames[panel]->GetYaxis()->SetLabelSize(0.065);
+        frames[panel]->GetXaxis()->SetTitleSize(0.085);
+        frames[panel]->GetXaxis()->SetLabelSize(panel == 2 ? 0.075 : 0.0);
+        frames[panel]->Draw("AXIS");
+
+        points[panel].resize(plot.models.size());
+        steps[panel].resize(plot.models.size());
+
+        for (size_t model = 0; model < plot.models.size(); ++model) {
+            const int color = palette[model % paletteSize];
+            steps[panel][model].reserve(plot.bins);
+
+            for (int bin = 0; bin < plot.bins; ++bin) {
+                const double tp = plot.models[model].outcomes[bin][0];
+                const double tn = plot.models[model].outcomes[bin][1];
+                const double fp = plot.models[model].outcomes[bin][2];
+                const double fn = plot.models[model].outcomes[bin][3];
+
+                const double denominator = panel == 0 ? tp + tn + fp + fn
+                    : panel == 1 ? tp + fp : tp + fn;
+                if (denominator == 0.0) continue;
+
+                const double numerator = panel == 0 ? tp + tn : tp;
+                const double value = numerator / denominator;
+                if (plot.logScale && (value < plot.yMin || value > plot.yMax)) continue;
+                const double plottedValue = value;
+                const double x1 = plot.min + bin * width;
+                const double x2 = x1 + width;
+
+                auto line = std::make_unique<TLine>(x1, plottedValue, x2, plottedValue);
+                line->SetLineColor(color);
+                line->SetLineWidth(2);
+                line->Draw();
+                steps[panel][model].push_back(std::move(line));
+
+                points[panel][model].SetPoint(
+                    points[panel][model].GetN(), x1 + width * 0.5, plottedValue);
+            }
+
+            points[panel][model].SetMarkerColor(color);
+            points[panel][model].SetLineColor(color);
+            points[panel][model].SetMarkerStyle(20);
+            points[panel][model].SetMarkerSize(0.7);
+            points[panel][model].Draw("P SAME");
+        }
+        
+        legends[panel] = std::make_unique<TLegend>(0.63, 0.50, 0.98, 0.94);
+        legends[panel]->SetBorderSize(0);
+        legends[panel]->SetTextSize(0.028);
+        for (size_t model = 0; model < plot.models.size(); ++model)
+            legends[panel]->AddEntry(
+                &points[panel][model], plot.models[model].label.c_str(), "p");
+        legends[panel]->Draw();
+        canvas.cd();
+    }
+
+    gSystem->mkdir("Images", true);
+    const std::string file = "Images/" + base + ".png";
+    canvas.SaveAs(file.c_str());
+    logValue("NN model comparison figure saved", file);
+}
+
+void CompareDrellYanNnModels(
+    const std::vector<std::string>& features,
+    ROOT::RDF::RNode testingDf,
+    const std::vector<std::string>& modelFiles,
+    double decisionThreshold,
+    int64_t batchSize)
+{
+    if (modelFiles.empty())
+        throw std::runtime_error("NN model comparison list is empty");
+    if (!std::isfinite(decisionThreshold) ||
+        decisionThreshold < 0.0 || decisionThreshold > 1.0 || batchSize <= 0)
+        throw std::runtime_error("Invalid NN model comparison threshold or batch size");
+    if (!testingDf.HasColumn("Index") || !testingDf.HasColumn("IsDyProcess"))
+        throw std::runtime_error("NN comparison dataframe is missing Index or IsDyProcess");
+
+    const NnComparisonSpec specs[] = {
+        //property name,        x-axis title,            Xmin, Xmax, Xbins, Ymin, Ymax, UseLogaY
+        {"LeadingMuon_pt",     "Leading muon p_{T} [GeV]",       0,   250, 20, 0.1, 1.0, true},
+        {"LeadingMuon_eta",    "Leading muon #eta",           -2.4,   2.4, 20, 0.9, 1.0, true},
+        {"LeadingMuon_phi",    "Leading muon #phi [rad]",     -3.2,   3.2, 20, 0.9, 1.0, true},
+        {"SubleadingMuon_pt",  "Subleading muon p_{T} [GeV]",   0,   250, 20, 0.1, 1.0, true},
+        {"SubleadingMuon_eta", "Subleading muon #eta",        -2.4,   2.4, 20, 0.9, 1.0, true},
+        {"SubleadingMuon_phi", "Subleading muon #phi [rad]",  -3.2,   3.2, 20, 0.9, 1.0, true},
+        {"Dimuon_mass",        "Dimuon mass [GeV]",            50, 1000, 20, 0.1, 1.0, true},
+        {"Dimuon_pt",          "Dimuon p_{T} [GeV]",            0,   250, 20, 0.1, 1.0, true},
+        {"Dimuon_rapidity",    "Dimuon rapidity",              -3,     3, 20, 0.1, 1.0, true},
+        {"Dimuon_phi",         "Dimuon #phi [rad]",           -3.2,   3.2, 20, 0.9, 1.0, true}
+    };
+
+    using PropertyRow =
+        std::pair<ULong64_t, ROOT::VecOps::RVec<float>>;
+
+    auto propertyDf = makeMuonAndDimuonKinematicsDataFrame(testingDf);
+    std::string valuesColumn = "NNSComparisonValues";
+    while (propertyDf.HasColumn(valuesColumn)) valuesColumn += "_";
+    std::string rowColumn = "NNSComparisonRow";
+    while (propertyDf.HasColumn(rowColumn) || rowColumn == valuesColumn)
+        rowColumn += "_";
+
+    auto propertyRows = propertyDf
+        .Define(valuesColumn,
+            [](float leadPt, float leadEta, float leadPhi,
+               float subPt, float subEta, float subPhi,
+               float mass, float dimuonPt, float rapidity, float dimuonPhi) {
+                return ROOT::VecOps::RVec<float>{
+                    leadPt, leadEta, leadPhi, subPt, subEta, subPhi,
+                    mass, dimuonPt, rapidity, dimuonPhi
+                };
+            },
+            {"LeadingMuon_pt", "LeadingMuon_eta", "LeadingMuon_phi",
+             "SubleadingMuon_pt", "SubleadingMuon_eta", "SubleadingMuon_phi",
+             "Dimuon_mass", "Dimuon_pt", "Dimuon_rapidity", "Dimuon_phi"})
+        .Define(rowColumn,
+            [](ULong64_t index, const ROOT::VecOps::RVec<float>& values) {
+                return PropertyRow{index, values};
+            }, {"Index", valuesColumn})
+        .Take<PropertyRow>(rowColumn);
+
+    std::unordered_map<ULong64_t, std::array<float, 10>> propertiesByIndex;
+    propertiesByIndex.reserve(propertyRows->size());
+    for (const auto& row : *propertyRows) {
+        if (row.second.size() != 10)
+            throw std::runtime_error("Invalid NN comparison property row");
+        std::array<float, 10> values{};
+        std::copy_n(row.second.begin(), 10, values.begin());
+        if (!propertiesByIndex.emplace(row.first, values).second)
+            throw std::runtime_error("Duplicate Index in NN comparison dataframe");
+    }
+
+    auto testing = loadDrellYanNnData(features, testingDf, "NN model comparison");
+    std::vector<NnPropertyComparison> plots;
+    plots.reserve(sizeof(specs) / sizeof(specs[0]));
+
+    for (const auto& spec : specs) {
+        NnPropertyComparison plot;
+        plot.name = spec.name;
+        plot.axis = spec.axis;
+        plot.min = spec.min;
+        plot.max = spec.max;
+        plot.bins = spec.bins;
+        plot.yMin = spec.yMin;
+        plot.yMax = spec.yMax;
+        plot.logScale = spec.logScale;
+
+        if (plot.bins <= 0 || plot.max <= plot.min ||
+            plot.yMax <= plot.yMin || (plot.logScale && plot.yMin <= 0.0))
+            throw std::runtime_error("Invalid NN comparison plot range or bin count");
+
+        for (const auto& modelFile : modelFiles) {
+            if (modelFile.empty())
+                throw std::runtime_error("NN comparison model path is empty");
+            const size_t slash = modelFile.find_last_of("/\\");
+            NnModelOutcomeBins modelBins;
+            modelBins.label = slash == std::string::npos
+                ? modelFile : modelFile.substr(slash + 1);
+            modelBins.outcomes.resize(plot.bins);
+            plot.models.push_back(std::move(modelBins));
+        }
+        plots.push_back(std::move(plot));
+    }
+
+    torch::NoGradGuard noGrad;
+    for (size_t modelIndex = 0; modelIndex < modelFiles.size(); ++modelIndex) {
+        auto model = loadDrellYanNn(features, modelFiles[modelIndex]);
+        model->eval();
+
+        for (int64_t start = 0; start < testing.inputs.size(0);) {
+            const int64_t count =
+                std::min(batchSize, testing.inputs.size(0) - start);
+            auto labels = testing.labels.narrow(0, start, count);
+            auto logits = model->forward(testing.inputs.narrow(0, start, count));
+            if (!torch::isfinite(logits).all().item<bool>())
+                throw std::runtime_error(
+                    "NN comparison produced non-finite logits: " +
+                    modelFiles[modelIndex]);
+
+            auto probabilities = torch::sigmoid(logits).contiguous();
+            const float* scores = probabilities.data_ptr<float>();
+            const float* truth = labels.data_ptr<float>();
+
+            for (int64_t i = 0; i < count; ++i) {
+                const ULong64_t index =
+                    testing.indices.at(static_cast<size_t>(start + i));
+                const auto properties = propertiesByIndex.find(index);
+                if (properties == propertiesByIndex.end()) continue;
+
+                const bool isDy = truth[i] > 0.5f;
+                const bool predictedDy = scores[i] >= decisionThreshold;
+                const int outcome = isDy ? (predictedDy ? 0 : 3)
+                                          : (predictedDy ? 2 : 1);
+
+                for (size_t p = 0; p < plots.size(); ++p) {
+                    const double value = properties->second[p];
+                    if (!std::isfinite(value) ||
+                        value < plots[p].min || value >= plots[p].max)
+                        continue;
+                    const int bin = static_cast<int>(
+                        (value - plots[p].min) * plots[p].bins /
+                        (plots[p].max - plots[p].min));
+                    if (bin >= 0 && bin < plots[p].bins)
+                        ++plots[p].models[modelIndex].outcomes[bin][outcome];
+                }
+            }
+            start += count;
+        }
+
+        logValue("NN comparison model evaluated", modelFiles[modelIndex]);
+    }
+
+    for (const auto& plot : plots) SaveNnModelComparisonPlot(plot);
+}
+
+
+DrellYanNn loadDrellYanNn(
     const std::vector<std::string>& features, const std::string& modelFile)
 {
     if (!std::ifstream(modelFile, std::ios::binary))
@@ -2575,7 +2863,8 @@ PredictionResult evaluateDrellYanNn(
     int64_t batchSize,
     unsigned numberOfThreads,
     const std::vector<std::string>& backgroundFilesPaths,
-    const std::vector<double>& mcScales)
+    const std::vector<double>& mcScales,
+    const std::vector<std::string>& comparisonModelFiles)
 {
     std::cout << "evaluateDrellYanNn START\n";
     std::cout << "Model file: " << modelFile << "\n";
@@ -2738,33 +3027,34 @@ PredictionResult evaluateDrellYanNn(
             return (index * 3571ULL + randomSeed) % 10000ULL < histogramKeepThreshold;
         }, {"Index"});
 
-    CreateBdtPredictionHistograms(histogramDf, selectedIndices, "nn"); //Not needed
-    CreateBdtFalseHistograms(evaluationDf, rejectedIndices, trueNegative, falseNegative,
-                             falseHistogramUsagePercentage, randomSeed, "nn");
-    CreateBdtDifferenceHistograms(histogramDf, selectedIndices);
-    CreateBackgroundPredictionHistograms(testingDf, selectedIndices, backgroundFilesPaths);
-    CreateBdtPositiveSourceHistograms(evaluationDf, selectedIndices, backgroundFilesPaths);
-    CreateBdtRejectedSourceHistograms(evaluationDf, rejectedIndices, backgroundFilesPaths);
-    CreateEvaluationDataHistograms(testingDf);
-    auto filteredRealEvaluationDf = realEvaluationDf.Filter(useEvaluationEvent, {"Index"});
-    auto realDataPrediction = RunRealDataDrellYanNnPrediction(features, filteredRealEvaluationDf, model, decisionThreshold, batchSize);
+    // CreateBdtPredictionHistograms(histogramDf, selectedIndices, "nn"); //Not needed
+    // CreateBdtFalseHistograms(evaluationDf, rejectedIndices, trueNegative, falseNegative,
+    //                          falseHistogramUsagePercentage, randomSeed, "nn");
+    // CreateBdtDifferenceHistograms(histogramDf, selectedIndices);
+    // CreateBackgroundPredictionHistograms(testingDf, selectedIndices, backgroundFilesPaths);
+    // CreateBdtPositiveSourceHistograms(evaluationDf, selectedIndices, backgroundFilesPaths);
+    // CreateBdtRejectedSourceHistograms(evaluationDf, rejectedIndices, backgroundFilesPaths);
+    // CreateEvaluationDataHistograms(testingDf);
+    // auto filteredRealEvaluationDf = realEvaluationDf.Filter(useEvaluationEvent, {"Index"});
+    // auto realDataPrediction = RunRealDataDrellYanNnPrediction(features, filteredRealEvaluationDf, model, decisionThreshold, batchSize);
 
-    CreateBdtRealDataMcComparisonHistograms(
-        evaluationDf, filteredRealEvaluationDf, selectedIndices,
-        rejectedIndices, realDataPrediction, mcScales,
-        backgroundFilesPaths, "nn");
+    // CreateBdtRealDataMcComparisonHistograms(
+    //     evaluationDf, filteredRealEvaluationDf, selectedIndices,
+    //     rejectedIndices, realDataPrediction, mcScales,
+    //     backgroundFilesPaths, "nn");
 
-    const size_t realSelected = static_cast<size_t>(std::count_if(
-        realDataPrediction.begin(), realDataPrediction.end(),
-        [](const RealDataBdtPrediction& event) { return event.predictedDy; }));
-    logLine("\n--- REAL-DATA NN PREDICTION ---");
-    logValue("Real-data events predicted", realDataPrediction.size());
-    logValue("Real-data predicted DY", realSelected);
-    logValue("Real-data predicted non-DY", realDataPrediction.size() - realSelected);
+    // const size_t realSelected = static_cast<size_t>(std::count_if(
+    //     realDataPrediction.begin(), realDataPrediction.end(),
+    //     [](const RealDataBdtPrediction& event) { return event.predictedDy; }));
+    // logLine("\n--- REAL-DATA NN PREDICTION ---");
+    // logValue("Real-data events predicted", realDataPrediction.size());
+    // logValue("Real-data predicted DY", realSelected);
+    // logValue("Real-data predicted non-DY", realDataPrediction.size() - realSelected);
 
-    CreateEvaluationPropertyPlots(histogramDf, selectedIndices, rejectedIndices, backgroundFilesPaths, "nn");
+    // CreateEvaluationPropertyPlots(histogramDf, selectedIndices, rejectedIndices, backgroundFilesPaths, "nn");
     
-    
+    CompareDrellYanNnModels(features, evaluationDf, comparisonModelFiles,decisionThreshold, batchSize);
+        
     logElapsedTime("NN evaluation COMPLETE");
     std::cout << "evaluateDrellYanNn END\n";
 

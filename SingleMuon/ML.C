@@ -1311,7 +1311,7 @@ void MlRun()
 
     //NN PARAMETERS
     const std::vector<int64_t> nnHiddenLayers = {128, 128, 64, 32};
-    const unsigned int nnNumberOfEpochs = 100;
+    const unsigned int nnNumberOfEpochs = 1;
     const int64_t nnBatchSize = 1024;
     const double nnLearningRate = 0.0007;
     const double nnWeightDecay = 0;
@@ -1323,8 +1323,8 @@ void MlRun()
     const bool useSGDOptim = false;
     const bool useMomentumOptim = false;
     const bool useRMSpropOptim = false;
-    const bool useAdamOptim = false;
-    const bool useAdamWOptim = true;
+    const bool useAdamOptim = true;
+    const bool useAdamWOptim = false;
 
 
     const double nnSGDMomentum = 0.0;         // Used by SGD.
@@ -1333,8 +1333,17 @@ void MlRun()
     const double nnRMSpropMomentum = 0.0;
     const double nnAdamBeta1 = 0.9;           //controls how much historical gradient information is retained
     const double nnAdamBeta2 = 0.999;         //controls the decay rate of historical squared gradients
-    const double nnAdamWBeta1 = 0.60;
+    const double nnAdamWBeta1 = 0.90;
     const double nnAdamWBeta2 = 0.999;
+
+    const std::vector<std::string> nnComparisonModelFiles = {
+        "MlTemp/NN_128_128_64_32_Adam_BS_1024.pt",
+        "MlTemp/NN_128_128_64_32_RMSprop_BS_1024.pt",
+        "MlTemp/NN_128_64_32_Adam_BS_1024.pt",
+        "MlTemp/NN_128_64_Adam_BS_1024.pt",
+        "MlTemp/NN_128_64_Adam_BS_32.pt",
+        "MlTemp/NN_128_128_64_32_Adam_BS_1024_DO_03.pt"
+    };
 
     const int nnSelectedOptimizerCount =
         static_cast<int>(useSGDOptim) + static_cast<int>(useMomentumOptim) +
@@ -1368,7 +1377,7 @@ void MlRun()
 
 
     const bool UseNeuralNetwork = true;
-    const bool UseBDT = true;
+    const bool UseBDT = false;
 
     std::string nnModelFile = "MlTemp/DrellYan_NN_" + nnOptimizerName;
     if (nnUseFocalLoss) {
@@ -1597,7 +1606,8 @@ void MlRun()
                 nnBatchSize,
                 numberOfThreads,
                 BackgroundFilesPaths,
-                mcScales);
+                mcScales,
+                nnComparisonModelFiles);
         }
         if (UseBDT) {
             bdtPrediction = evaluateDrellYanBdt(
