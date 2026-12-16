@@ -1,0 +1,342 @@
+Drell-Yan NN run 3
+
+[NN model parameters]
+Method: LibTorch dense neural network
+Device: CPU
+Optimizer: RMSprop
+Loss: BCEWithLogitsLoss
+Activation: ReLU
+Input normalization: Training mean and standard deviation
+Hidden layers: 4
+Hidden layer 1 neurons: 128
+Hidden layer 2 neurons: 128
+Hidden layer 3 neurons: 64
+Hidden layer 4 neurons: 32
+Epochs: 100
+Batch size: 1024
+Learning rate: 0.0007
+Weight decay: 0
+Dropout probability: 0
+Random seed: 1
+Decision threshold: 0.5
+Model file: MlTemp/DrellYan_NN_best3_RMSprop_WeightedBCE.pt
+Early stopping: 1
+Early stopping patience: 8
+Early stopping minimum validation-loss improvement: 0.0001
+Positive class weight: 1
+Negative class weight: 1
+Evaluation usage [%]: 10
+Loss: Weighted BCE
+Positive class weight: 1
+Negative class weight: 1
+
+--- NN TRAINING FEATURES ---
+Number of features: 26
+Feature 1: MuonCount
+Feature 2: HLT_IsoMu24_f
+Feature 3: MET_pt
+Feature 4: HasMuonTrigger
+Feature 5: MinMuonTriggerDeltaR2
+Feature 6: MaxMuonTriggerPt
+Feature 7: Muon0_exists
+Feature 8: Muon0_pt
+Feature 9: Muon0_eta
+Feature 10: Muon0_charge
+Feature 11: Muon0_isGlobal
+Feature 12: Muon0_nStations
+Feature 13: Muon0_nTrackerLayers
+Feature 14: Muon0_dxy
+Feature 15: Muon0_ptErr
+Feature 16: Muon0_tkRelIso
+Feature 17: Muon1_exists
+Feature 18: Muon1_pt
+Feature 19: Muon1_eta
+Feature 20: Muon1_charge
+Feature 21: Muon1_isGlobal
+Feature 22: Muon1_nStations
+Feature 23: Muon1_nTrackerLayers
+Feature 24: Muon1_dxy
+Feature 25: Muon1_ptErr
+Feature 26: Muon1_tkRelIso
+
+--- NN TRAINING DATA ---
+NN data loading START elapsed time: 1.78669 s
+NN training input events: 99137
+NN training valid events: 99137
+NN training skipped non-finite events: 0
+NN training signal: 57547
+NN training background: 41590
+NN testing input events: 24971
+NN testing valid events: 24971
+NN testing skipped non-finite events: 0
+NN testing signal: 14524
+NN testing background: 10447
+NN data loading END elapsed time: 3.15073 s
+NN training events total: 99137
+NN training true events: 57547
+NN training negative events: 41590
+NN training baseline accuracy (always background): 0.41952
+NN testing baseline accuracy (always background): 0.418365
+NN optimizer: RMSprop
+
+--- NN TRAINING HISTORY ---
+NN Training START elapsed time: 3.3656 s
+NN epoch: 1
+NN mean training batch loss: 0.357149
+NN testing loss: 0.318292
+NN testing accuracy: 0.875095
+NN testing precision: 0.859032
+NN epoch: 2
+NN mean training batch loss: 0.308675
+NN testing loss: 0.308097
+NN testing accuracy: 0.877778
+NN testing precision: 0.867034
+NN epoch: 3
+NN mean training batch loss: 0.300354
+NN testing loss: 0.299146
+NN testing accuracy: 0.880862
+NN testing precision: 0.876115
+NN epoch: 4
+NN mean training batch loss: 0.292379
+NN testing loss: 0.291813
+NN testing accuracy: 0.882143
+NN testing precision: 0.883096
+NN epoch: 5
+NN mean training batch loss: 0.286131
+NN testing loss: 0.282291
+NN testing accuracy: 0.884987
+NN testing precision: 0.884605
+NN epoch: 6
+NN mean training batch loss: 0.278507
+NN testing loss: 0.277038
+NN testing accuracy: 0.886188
+NN testing precision: 0.884226
+NN epoch: 7
+NN mean training batch loss: 0.273016
+NN testing loss: 0.274328
+NN testing accuracy: 0.88779
+NN testing precision: 0.882922
+NN epoch: 8
+NN mean training batch loss: 0.267771
+NN testing loss: 0.271866
+NN testing accuracy: 0.888431
+NN testing precision: 0.906384
+NN epoch: 9
+NN mean training batch loss: 0.264802
+NN testing loss: 0.273142
+NN testing accuracy: 0.88795
+NN testing precision: 0.873535
+NN epochs without validation-loss improvement: 1
+NN epoch: 10
+NN mean training batch loss: 0.260748
+NN testing loss: 0.268546
+NN testing accuracy: 0.888911
+NN testing precision: 0.878641
+NN epoch: 11
+NN mean training batch loss: 0.258011
+NN testing loss: 0.267918
+NN testing accuracy: 0.889952
+NN testing precision: 0.878942
+NN epoch: 12
+NN mean training batch loss: 0.256549
+NN testing loss: 0.261787
+NN testing accuracy: 0.892235
+NN testing precision: 0.883765
+NN epoch: 13
+NN mean training batch loss: 0.253215
+NN testing loss: 0.256556
+NN testing accuracy: 0.894718
+NN testing precision: 0.894161
+NN epoch: 14
+NN mean training batch loss: 0.250652
+NN testing loss: 0.254572
+NN testing accuracy: 0.89624
+NN testing precision: 0.900248
+NN epoch: 15
+NN mean training batch loss: 0.250453
+NN testing loss: 0.25263
+NN testing accuracy: 0.895919
+NN testing precision: 0.899123
+NN epoch: 16
+NN mean training batch loss: 0.247568
+NN testing loss: 0.251448
+NN testing accuracy: 0.897081
+NN testing precision: 0.903961
+NN epoch: 17
+NN mean training batch loss: 0.24695
+NN testing loss: 0.249759
+NN testing accuracy: 0.897401
+NN testing precision: 0.892351
+NN epoch: 18
+NN mean training batch loss: 0.244352
+NN testing loss: 0.249097
+NN testing accuracy: 0.897801
+NN testing precision: 0.902177
+NN epoch: 19
+NN mean training batch loss: 0.243558
+NN testing loss: 0.251972
+NN testing accuracy: 0.897481
+NN testing precision: 0.892623
+NN epochs without validation-loss improvement: 1
+NN epoch: 20
+NN mean training batch loss: 0.24185
+NN testing loss: 0.2479
+NN testing accuracy: 0.899804
+NN testing precision: 0.905874
+NN epoch: 21
+NN mean training batch loss: 0.240717
+NN testing loss: 0.250201
+NN testing accuracy: 0.898522
+NN testing precision: 0.890198
+NN epochs without validation-loss improvement: 1
+NN epoch: 22
+NN mean training batch loss: 0.239633
+NN testing loss: 0.248933
+NN testing accuracy: 0.899363
+NN testing precision: 0.904057
+NN epochs without validation-loss improvement: 2
+NN epoch: 23
+NN mean training batch loss: 0.240113
+NN testing loss: 0.247054
+NN testing accuracy: 0.899844
+NN testing precision: 0.911268
+NN epoch: 24
+NN mean training batch loss: 0.237454
+NN testing loss: 0.248801
+NN testing accuracy: 0.899804
+NN testing precision: 0.907029
+NN epochs without validation-loss improvement: 1
+NN epoch: 25
+NN mean training batch loss: 0.236584
+NN testing loss: 0.248715
+NN testing accuracy: 0.899243
+NN testing precision: 0.892881
+NN epochs without validation-loss improvement: 2
+NN epoch: 26
+NN mean training batch loss: 0.236589
+NN testing loss: 0.247286
+NN testing accuracy: 0.900645
+NN testing precision: 0.916799
+NN epochs without validation-loss improvement: 3
+NN epoch: 27
+NN mean training batch loss: 0.234798
+NN testing loss: 0.245644
+NN testing accuracy: 0.899764
+NN testing precision: 0.894519
+NN epoch: 28
+NN mean training batch loss: 0.234424
+NN testing loss: 0.24355
+NN testing accuracy: 0.901205
+NN testing precision: 0.912883
+NN epoch: 29
+NN mean training batch loss: 0.233707
+NN testing loss: 0.24531
+NN testing accuracy: 0.902247
+NN testing precision: 0.907191
+NN epochs without validation-loss improvement: 1
+NN epoch: 30
+NN mean training batch loss: 0.233687
+NN testing loss: 0.242791
+NN testing accuracy: 0.901285
+NN testing precision: 0.905836
+NN epoch: 31
+NN mean training batch loss: 0.232907
+NN testing loss: 0.241065
+NN testing accuracy: 0.902167
+NN testing precision: 0.904615
+NN epoch: 32
+NN mean training batch loss: 0.231645
+NN testing loss: 0.243733
+NN testing accuracy: 0.901686
+NN testing precision: 0.896563
+NN epochs without validation-loss improvement: 1
+NN epoch: 33
+NN mean training batch loss: 0.229864
+NN testing loss: 0.242869
+NN testing accuracy: 0.901646
+NN testing precision: 0.89588
+NN epochs without validation-loss improvement: 2
+NN epoch: 34
+NN mean training batch loss: 0.230072
+NN testing loss: 0.24283
+NN testing accuracy: 0.901245
+NN testing precision: 0.893281
+NN epochs without validation-loss improvement: 3
+NN epoch: 35
+NN mean training batch loss: 0.229615
+NN testing loss: 0.242733
+NN testing accuracy: 0.901726
+NN testing precision: 0.908322
+NN epochs without validation-loss improvement: 4
+NN epoch: 36
+NN mean training batch loss: 0.228957
+NN testing loss: 0.243858
+NN testing accuracy: 0.902487
+NN testing precision: 0.901708
+NN epochs without validation-loss improvement: 5
+NN epoch: 37
+NN mean training batch loss: 0.229211
+NN testing loss: 0.242018
+NN testing accuracy: 0.902567
+NN testing precision: 0.912015
+NN epochs without validation-loss improvement: 6
+NN epoch: 38
+NN mean training batch loss: 0.227488
+NN testing loss: 0.246378
+NN testing accuracy: 0.899563
+NN testing precision: 0.887813
+NN epochs without validation-loss improvement: 7
+NN epoch: 39
+NN mean training batch loss: 0.225968
+NN testing loss: 0.241875
+NN testing accuracy: 0.901926
+NN testing precision: 0.902151
+NN epochs without validation-loss improvement: 8
+NN early stopping: Triggered at epoch 39
+NN restored best validation loss: 0.241065
+NN Training END elapsed time: 20.6848 s
+Trained NN model: MlTemp/DrellYan_NN_best3_RMSprop_WeightedBCE.pt
+NN training COMPLETE elapsed time: 20.7947 s
+Trained NN model: MlTemp/DrellYan_NN_best3_RMSprop_WeightedBCE.pt
+Good JSON run count: 423
+First JSON run: 273150
+First JSON run lumi-range count: 1
+Unique certified luminosity blocks: 1471
+Integrated luminosity [fb^-1]: 0.271945
+Good JSON run count: 423
+First JSON run: 273150
+First JSON run lumi-range count: 1
+
+--- NN EVALUATION DATA ---
+Testing dataframe events: 531535
+Testing dataframe DY events: 309625
+Testing dataframe DY [%]: 58.2511
+NN evaluation input events: 53348
+NN evaluation valid events: 53348
+NN evaluation skipped non-finite events: 0
+NN evaluation signal: 31057
+NN evaluation background: 22291
+
+--- NN evaluation ---
+Model file: MlTemp/DrellYan_NN_best3_RMSprop_WeightedBCE.pt
+Evaluation usage [%]: 10
+Evaluation random seed: 1
+Evaluation batch size: 1024
+Evaluation threads: 8
+Evaluated events: 53348
+Model selected events: 31977
+Decision threshold: 0.5
+True positives: 28892
+True negatives: 19206
+False positives: 3085
+False negatives: 2165
+Accuracy: 0.90159
+PRECISION: 0.903524
+Recall: 0.930289
+Background rejection: 0.861603
+F1: 0.916712
+ROC AUC: 0.960152
+Log-loss: 0.246729
+S/sqrt(S+B): 161.569
+NN evaluation COMPLETE elapsed time: 29.2272 s
+MlRun complete elapsed time: 29.2697 s

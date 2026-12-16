@@ -1,0 +1,156 @@
+Drell-Yan NN run 214
+
+[NN model parameters]
+Method: LibTorch dense neural network
+Device: CPU
+Optimizer: Adam
+Loss: BCEWithLogitsLoss
+Activation: ReLU
+Input normalization: Training mean and standard deviation
+Hidden layers: 4
+Hidden layer 1 neurons: 128
+Hidden layer 2 neurons: 128
+Hidden layer 3 neurons: 64
+Hidden layer 4 neurons: 32
+Epochs: 100
+Batch size: 1024
+Learning rate: 0.0007
+Weight decay: 0
+Dropout probability: 0
+Random seed: 1
+Decision threshold: 0.5
+Model file: MlTemp/DrellYan_NN_Adam_WeightedBCE.pt
+Early stopping: 1
+Early stopping patience: 8
+Early stopping minimum validation-loss improvement: 0.0001
+Positive class weight: 1
+Negative class weight: 1
+Evaluation usage [%]: 100
+Loss: Weighted BCE
+Positive class weight: 1
+Negative class weight: 1
+[Graph GNN model parameters]
+Method: Graph convolutional neural network
+Device: CPU
+Graph convolution layers: 2 x 64
+Connected layers: 64, 32, 1
+Optimizer: Adam
+Loss: BCEWithLogitsLoss
+Input normalization: Training graph node and global means and scales
+Epochs: 10
+Early stopping patience: 6
+Batch size: 512
+Learning rate: 0.001
+Weight decay: 0.0001
+Dropout probability: 0.1
+Random seed: 1
+Decision threshold: 0.5
+Model file: MlTemp/GNN/DrellYan_GCN_4files_D50pct_V20pct_E100pct_E10_B512_LR0p001_DO0p10000000000000001_S1.pt
+Training graph file: MlTemp/GraphDY_Integrated/DY_train_4files_D50pct_V20pct_E100pct_graphs.root
+Validation graph file: MlTemp/GraphDY_Integrated/DY_validation_4files_D50pct_V20pct_E100pct_graphs.root
+Test graph file: MlTemp/GraphDY_Integrated/DY_test_4files_D50pct_V20pct_E100pct_graphs.root
+Good JSON run count: 423
+First JSON run: 273150
+First JSON run lumi-range count: 1
+Unique certified luminosity blocks: 1471
+Integrated luminosity [fb^-1]: 0.271945
+Good JSON run count: 423
+First JSON run: 273150
+First JSON run lumi-range count: 1
+
+--- NN EVALUATION DATA ---
+Testing dataframe events: 531535
+Testing dataframe DY events: 309625
+Testing dataframe DY [%]: 58.2511
+NN evaluation input events: 531535
+NN evaluation valid events: 531534
+NN evaluation skipped non-finite events: 1
+NN evaluation signal: 309625
+NN evaluation background: 221909
+
+--- NN evaluation ---
+Model file: MlTemp/NN_128_128_64_32_Adam_BS_1024_DO_03.pt
+Evaluation usage [%]: 100
+Evaluation random seed: 1
+Evaluation batch size: 1024
+Evaluation threads: 8
+Evaluated events: 531534
+Model selected events: 318797
+Decision threshold: 0.5
+True positives: 288734
+True negatives: 191846
+False positives: 30063
+False negatives: 20891
+Accuracy: 0.904138
+PRECISION: 0.905699
+Recall: 0.932528
+Background rejection: 0.864526
+F1: 0.918918
+ROC AUC: 0.962672
+Log-loss: 0.238596
+S/sqrt(S+B): 511.377
+NN model comparison input events: 531535
+NN model comparison valid events: 531534
+NN model comparison skipped non-finite events: 1
+NN model comparison signal: 309625
+NN model comparison background: 221909
+NN comparison model evaluated: MlTemp/NN_128_128_64_32_Adam_BS_1024.pt
+NN comparison model evaluated: MlTemp/NN_128_128_64_32_RMSprop_BS_1024.pt
+NN comparison model evaluated: MlTemp/NN_128_64_32_Adam_BS_1024.pt
+NN comparison model evaluated: MlTemp/NN_128_64_Adam_BS_1024.pt
+NN comparison model evaluated: MlTemp/NN_128_64_Adam_BS_32.pt
+NN comparison model evaluated: MlTemp/NN_128_128_64_32_Adam_BS_1024_DO_03.pt
+NN model comparison figure saved: Images/NNS_LeadingMuon_pt_metrics.png
+NN model comparison figure saved: Images/NNS_LeadingMuon_eta_metrics.png
+NN model comparison figure saved: Images/NNS_LeadingMuon_phi_metrics.png
+NN model comparison figure saved: Images/NNS_SubleadingMuon_pt_metrics.png
+NN model comparison figure saved: Images/NNS_SubleadingMuon_eta_metrics.png
+NN model comparison figure saved: Images/NNS_SubleadingMuon_phi_metrics.png
+NN model comparison figure saved: Images/NNS_Dimuon_mass_metrics.png
+NN model comparison figure saved: Images/NNS_Dimuon_pt_metrics.png
+NN model comparison figure saved: Images/NNS_Dimuon_rapidity_metrics.png
+NN model comparison figure saved: Images/NNS_Dimuon_phi_metrics.png
+NN evaluation COMPLETE elapsed time: 32.8758 s
+Testing dataframe events: 531535
+Testing dataframe DY events: 309625
+Testing dataframe DY [%]: 58.2511
+
+--- BDT evaluation ---
+Evaluated events: 531534
+Model selected events: 349570
+Decision threshold: 0
+True positives: 297154
+True negatives: 169493
+False positives: 52416
+False negatives: 12471
+Accuracy: 0.877925
+PRECISION: 0.850056
+Recall: 0.959722
+Background rejection: 0.763795
+F1: 0.901566
+ROC AUC: 0.940891
+S/sqrt(S+B): 502.591
+BDT evaluation COMPLETE elapsed time: 58.6179 s
+
+--- GNN TEST RESULTS ---
+GNN model file: MlTemp/GNN/DrellYan_GCN_4files_D50pct_V20pct_E100pct_E10_B512_LR0p001_BEST_BIG_DATA.pt
+GNN test events: 531535
+GNN decision threshold: 0.5
+GNN test loss: 0.164951
+GNN test accuracy: 0.934906
+GNN test precision: 0.930344
+GNN test TP: 297283
+GNN test TN: 199652
+GNN test FP: 22258
+GNN test FN: 12342
+GNN NN BDT metrics plot saved: Images/gnn_nn_bdt_LeadingMuon_pt_metrics.png
+GNN NN BDT metrics plot saved: Images/gnn_nn_bdt_LeadingMuon_eta_metrics.png
+GNN NN BDT metrics plot saved: Images/gnn_nn_bdt_LeadingMuon_phi_metrics.png
+GNN NN BDT metrics plot saved: Images/gnn_nn_bdt_SubleadingMuon_pt_metrics.png
+GNN NN BDT metrics plot saved: Images/gnn_nn_bdt_SubleadingMuon_eta_metrics.png
+GNN NN BDT metrics plot saved: Images/gnn_nn_bdt_SubleadingMuon_phi_metrics.png
+GNN NN BDT metrics plot saved: Images/gnn_nn_bdt_Dimuon_mass_metrics.png
+GNN NN BDT metrics plot saved: Images/gnn_nn_bdt_Dimuon_pt_metrics.png
+GNN NN BDT metrics plot saved: Images/gnn_nn_bdt_Dimuon_rapidity_metrics.png
+GNN NN BDT metrics plot saved: Images/gnn_nn_bdt_Dimuon_phi_metrics.png
+MlRun complete elapsed time: 182.164 s

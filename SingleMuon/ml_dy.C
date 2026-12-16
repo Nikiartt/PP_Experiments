@@ -51,6 +51,14 @@
 #include <torch/serialize/archive.h>
 #include <array>
 #include <unordered_map>
+// Graph
+#include <TParameter.h>
+#include <TTreeReader.h>
+#include <TTreeReaderArray.h>
+#include <TTreeReaderValue.h>
+#include <filesystem>
+#include <numeric>
+
 
 // Functions implemented in ML.C, after #include "ml_dy.C".
 ULong64_t mix64(ULong64_t x);
@@ -3362,6 +3370,707 @@ void ModelsEvaluation(
         SaveFullMcPropertyHistogram(plot, sourceNames);
         SaveCombinedModelMetrics(plot);
     }
+}
+
+void ModelsEvaluationGnnNnBdt(
+    ROOT::RDF::RNode histogramDf,
+    const PredictionResult& gnn,
+    const PredictionResult& nn,
+    const PredictionResult& bdt)
+{
+    struct Spec { const char* name; const char* axis; double min, max; };
+    const Spec specs[] = {
+        {"LeadingMuon_pt", "Leading muon p_{T} [GeV]", 0, 140},
+        {"LeadingMuon_eta", "Leading muon #eta", -2.4, 2.4},
+        {"LeadingMuon_phi", "Leading muon #phi [rad]", -3.2, 3.2},
+        {"SubleadingMuon_pt", "Subleading muon p_{T} [GeV]", 0, 140},
+        {"SubleadingMuon_eta", "Subleading muon #eta", -2.4, 2.4},
+        {"SubleadingMuon_phi", "Subleading muon #phi [rad]", -3.2, 3.2},
+        {"Dimuon_mass", "Dimuon mass [GeV]", 50, 150},
+        {"Dimuon_pt", "Dimuon p_{T} [GeV]", 0, 200},
+        {"Dimuon_rapidity", "Dimuon rapidity", -3, 3},
+        {"Dimuon_phi", "Dimuon #phi [rad]", -3.2, 3.2}
+    };
+    struct Plot {
+        std::string name, axis;
+        double min = 0.0, max = 0.0;
+        std::array<std::array<std::array<double, 100>, 4>, 3> outcomes{};
+    };
+
+    const std::array<const PredictionResult*, 3> predictions{&gnn, &nn, &bdt};
+    const char* modelNames[] = {"GNN", "NN", "BDT"};
+    const char* metricNames[] = {"Accuracy", "Precision", "Recall"};
+    const int colors[] = {kGreen + 2, kBlue + 1, kRed + 1};
+
+    std::array<std::unordered_set<ULong64_t>, 3> rejected;
+    for (size_t m = 0; m < predictions.size(); ++m)
+        rejected[m].insert(predictions[m]->rejectedIndices.begin(),
+                           predictions[m]->rejectedIndices.end());
+
+    std::vector<Plot> plots;
+    for (const auto& spec : specs)
+        plots.push_back({spec.name, spec.axis, spec.min, spec.max, {}});
+
+    auto prepared = makeMuonAndDimuonKinematicsDataFrame(histogramDf);
+    prepared.Foreach(
+        [&](ULong64_t index, bool truth,
+            float leadPt, float leadEta, float leadPhi,
+            float subPt, float subEta, float subPhi,
+            float mass, float dimuonPt, float rapidity, float dimuonPhi) {
+            std::array<bool, 3> predicted{};
+            for (size_t m = 0; m < predictions.size(); ++m) {
+                const auto& result = *predictions[m];
+                const bool selected = result.selectedIndices->count(index) != 0;
+                if (!selected && rejected[m].count(index) == 0) return;
+                predicted[m] = selected;
+            }
+
+            const std::array<float, 10> values{
+                leadPt, leadEta, leadPhi, subPt, subEta, subPhi,
+                mass, dimuonPt, rapidity, dimuonPhi
+            };
+
+            for (size_t p = 0; p < plots.size(); ++p) {
+                const auto& plot = plots[p];
+                const double value = values[p];
+                if (!std::isfinite(value) || value < plot.min || value >= plot.max)
+                    continue;
+
+                const int bin = static_cast<int>(
+                    (value - plot.min) * 100.0 / (plot.max - plot.min));
+                for (size_t m = 0; m < predictions.size(); ++m) {
+                    const int kind = truth
+                        ? (predicted[m] ? 0 : 3)
+                        : (predicted[m] ? 2 : 1);
+                    ++plots[p].outcomes[m][kind][bin];
+                }
+            }
+        },
+        {"Index", "IsDyProcess",
+         "LeadingMuon_pt", "LeadingMuon_eta", "LeadingMuon_phi",
+         "SubleadingMuon_pt", "SubleadingMuon_eta", "SubleadingMuon_phi",
+         "Dimuon_mass", "Dimuon_pt", "Dimuon_rapidity", "Dimuon_phi"});
+
+    gSystem->mkdir("Images", true);
+    for (const auto& plot : plots) {
+        const std::string base = "gnn_nn_bdt_" + plot.name + "_metrics";
+        TCanvas canvas((base + "_canvas").c_str(), "", 1350, 1200);
+        std::array<std::unique_ptr<TPad>, 3> pads;
+        std::array<std::unique_ptr<TH1D>, 3> frames;
+        std::array<std::array<TGraph, 3>, 3> curves;
+        std::array<std::unique_ptr<TLegend>, 3> legends;
+        const double bottoms[] = {0.67, 0.34, 0.0};
+        const double tops[] = {1.0, 0.67, 0.34};
+        const double width = (plot.max - plot.min) / 100.0;
+
+        for (int panel = 0; panel < 3; ++panel) {
+            pads[panel] = std::make_unique<TPad>(
+                (base + "_pad_" + std::to_string(panel)).c_str(), "",
+                0, bottoms[panel], 1, tops[panel]);
+            pads[panel]->SetLeftMargin(0.14);
+            pads[panel]->SetRightMargin(0.30);
+            pads[panel]->SetTopMargin(0.07);
+            pads[panel]->SetBottomMargin(panel == 2 ? 0.28 : 0.06);
+            pads[panel]->SetTicks(1, 1);
+            pads[panel]->SetGridx();
+            pads[panel]->SetGridy();
+            pads[panel]->Draw();
+            pads[panel]->cd();
+
+            const std::string title = ";" +
+                std::string(panel == 2 ? plot.axis : "") + ";" + metricNames[panel];
+            frames[panel] = std::make_unique<TH1D>(
+                (base + "_frame_" + std::to_string(panel)).c_str(),
+                title.c_str(), 100, plot.min, plot.max);
+            frames[panel]->SetDirectory(nullptr);
+            frames[panel]->SetStats(false);
+            frames[panel]->SetMaximum(1.05);
+            frames[panel]->GetYaxis()->SetTitleSize(0.09);
+            frames[panel]->GetYaxis()->SetTitleOffset(0.62);
+            frames[panel]->GetYaxis()->SetLabelSize(0.075);
+            frames[panel]->GetXaxis()->SetTitleSize(0.10);
+            frames[panel]->GetXaxis()->SetLabelSize(panel == 2 ? 0.085 : 0.0);
+            frames[panel]->Draw("AXIS");
+
+            legends[panel] = std::make_unique<TLegend>(0.73, 0.58, 0.98, 0.92);
+            legends[panel]->SetBorderSize(0);
+            legends[panel]->SetFillStyle(0);
+            legends[panel]->SetTextSize(0.055);
+
+            for (int m = 0; m < 3; ++m) {
+                for (int bin = 0; bin < 100; ++bin) {
+                    const auto& outcome = plot.outcomes[m];
+                    const double tp = outcome[0][bin], tn = outcome[1][bin];
+                    const double fp = outcome[2][bin], fn = outcome[3][bin];
+                    const double denominator = panel == 0 ? tp + tn + fp + fn
+                        : panel == 1 ? tp + fp : tp + fn;
+                    if (denominator == 0.0) continue;
+
+                    const double metric = panel == 0 ? (tp + tn) / denominator
+                                                     : tp / denominator;
+                    curves[panel][m].SetPoint(
+                        curves[panel][m].GetN(),
+                        plot.min + (bin + 0.5) * width, metric);
+                }
+
+                curves[panel][m].SetLineColor(colors[m]);
+                curves[panel][m].SetMarkerColor(colors[m]);
+                curves[panel][m].SetLineWidth(2);
+                curves[panel][m].SetMarkerStyle(20 + m);
+                curves[panel][m].Draw("LP SAME");
+                legends[panel]->AddEntry(
+                    &curves[panel][m], modelNames[m], "lp");
+            }
+
+            legends[panel]->Draw();
+            canvas.cd();
+        }
+
+        const std::string file = "Images/" + base + ".png";
+        canvas.SaveAs(file.c_str());
+        logValue("GNN NN BDT metrics plot saved", file);
+    }
+}
+
+constexpr int64_t GnnNodeFeatureWidth = 10;
+constexpr int64_t GnnNodeTypeCount = 5;
+constexpr int64_t GnnModelNodeWidth = GnnNodeFeatureWidth + GnnNodeTypeCount;
+constexpr int64_t GnnGlobalFeatureWidth = 5;
+constexpr int64_t GnnEdgeFeatureWidth = 4;
+
+struct GnnRawGraph {
+    ULong64_t index = 0;
+    std::vector<int> nodeTypes;
+    std::vector<float> nodeFeatures;
+    std::vector<float> adjacency;
+    std::vector<float> globalFeatures;
+    float label = 0.0f;
+};
+
+struct GnnSample {
+    ULong64_t index = 0;
+    torch::Tensor nodes;
+    torch::Tensor adjacency;
+    torch::Tensor globals;
+    float label = 0.0f;
+};
+
+struct GnnFeatureStats {
+    std::array<double, GnnNodeFeatureWidth> nodeMean{};
+    std::array<double, GnnNodeFeatureWidth> nodeScale{};
+    std::array<double, GnnGlobalFeatureWidth> globalMean{};
+    std::array<double, GnnGlobalFeatureWidth> globalScale{};
+};
+
+struct GnnMetrics {
+    ULong64_t tp = 0, tn = 0, fp = 0, fn = 0;
+    double loss = 0.0;
+    double accuracy = 0.0;
+    double precision = 0.0;
+};
+
+float gnnSafe(float value)
+{
+    return std::isfinite(value) ? value : 0.0f;
+}
+
+std::vector<GnnRawGraph> loadDrellYanGnnGraphs(const std::string& path)
+{
+    std::unique_ptr<TFile> file(TFile::Open(path.c_str(), "READ"));
+    if (!file || file->IsZombie())
+        throw std::runtime_error("Cannot open GNN graph file: " + path);
+
+    auto* width = dynamic_cast<TParameter<int>*>(file->Get("NodeFeatureWidth"));
+    auto* tree = dynamic_cast<TTree*>(file->Get("GraphEvents"));
+    if (!width || width->GetVal() != GnnNodeFeatureWidth || !tree)
+        throw std::runtime_error("Invalid GraphEvents schema in: " + path);
+
+    TTreeReader reader(tree);
+    TTreeReaderArray<Int_t> nodeType(reader, "node_type");
+    TTreeReaderArray<Float_t> nodeFeatures(reader, "node_features");
+    TTreeReaderArray<Int_t> edgeSrc(reader, "edge_src");
+    TTreeReaderArray<Int_t> edgeDst(reader, "edge_dst");
+    TTreeReaderArray<Float_t> edgeFeatures(reader, "edge_features");
+    TTreeReaderArray<Float_t> globalFeatures(reader, "global_features");
+    TTreeReaderValue<Bool_t> isDy(reader, "IsDyProcess");
+    TTreeReaderValue<ULong64_t> eventIndex(reader, "Index");
+
+    std::vector<GnnRawGraph> graphs;
+    while (reader.Next()) {
+        const std::size_t nodeCount = nodeType.GetSize();
+        const std::size_t edgeCount = edgeSrc.GetSize();
+
+        if (nodeCount == 0 ||
+            nodeFeatures.GetSize() != nodeCount * GnnNodeFeatureWidth ||
+            edgeDst.GetSize() != edgeCount ||
+            edgeFeatures.GetSize() != edgeCount * GnnEdgeFeatureWidth ||
+            globalFeatures.GetSize() != GnnGlobalFeatureWidth)
+            throw std::runtime_error("Invalid graph array sizes in: " + path);
+
+        GnnRawGraph graph;
+        graph.index = *eventIndex;
+        graph.nodeTypes.resize(nodeCount);
+        graph.nodeFeatures.resize(nodeCount * GnnNodeFeatureWidth);
+        graph.adjacency.assign(nodeCount * nodeCount, 0.0f);
+        graph.globalFeatures.resize(GnnGlobalFeatureWidth);
+        graph.label = *isDy ? 1.0f : 0.0f;
+
+        for (std::size_t i = 0; i < nodeCount; ++i) {
+            const int type = nodeType[i];
+            if (type < 0 || type >= GnnNodeTypeCount)
+                throw std::runtime_error("Invalid graph node type in: " + path);
+
+            graph.nodeTypes[i] = type;
+            for (std::size_t f = 0; f < GnnNodeFeatureWidth; ++f)
+                graph.nodeFeatures[i * GnnNodeFeatureWidth + f] =
+                    gnnSafe(nodeFeatures[i * GnnNodeFeatureWidth + f]);
+
+            graph.adjacency[i * nodeCount + i] = 1.0f;
+        }
+
+        for (std::size_t e = 0; e < edgeCount; ++e) {
+            const int src = edgeSrc[e], dst = edgeDst[e];
+            if (src < 0 || dst < 0 ||
+                src >= static_cast<int>(nodeCount) ||
+                dst >= static_cast<int>(nodeCount))
+                throw std::runtime_error("Invalid graph edge index in: " + path);
+
+            const float deltaR =
+                std::max(0.0f, gnnSafe(edgeFeatures[e * GnnEdgeFeatureWidth + 3]));
+            graph.adjacency[static_cast<std::size_t>(src) * nodeCount + dst] =
+                std::exp(-deltaR);
+        }
+
+        std::vector<double> degree(nodeCount, 0.0);
+        for (std::size_t i = 0; i < nodeCount; ++i)
+            for (std::size_t j = 0; j < nodeCount; ++j)
+                degree[i] += graph.adjacency[i * nodeCount + j];
+
+        for (std::size_t i = 0; i < nodeCount; ++i) {
+            for (std::size_t j = 0; j < nodeCount; ++j) {
+                const double norm = std::sqrt(degree[i] * degree[j]);
+                graph.adjacency[i * nodeCount + j] =
+                    norm > 0.0
+                        ? static_cast<float>(
+                              graph.adjacency[i * nodeCount + j] / norm)
+                        : 0.0f;
+            }
+        }
+
+        for (std::size_t f = 0; f < GnnGlobalFeatureWidth; ++f)
+            graph.globalFeatures[f] = gnnSafe(globalFeatures[f]);
+
+        graphs.push_back(std::move(graph));
+    }
+
+    if (graphs.empty())
+        throw std::runtime_error("No graph events found in: " + path);
+
+    std::cout << path << ": " << graphs.size() << " graphs\n";
+    return graphs;
+}
+
+GnnFeatureStats fitDrellYanGnnStats(const std::vector<GnnRawGraph>& graphs)
+{
+    GnnFeatureStats stats;
+    stats.nodeScale.fill(1.0);
+    stats.globalScale.fill(1.0);
+
+    std::array<double, GnnNodeFeatureWidth> nodeSum{}, nodeSumSq{};
+    std::array<double, GnnGlobalFeatureWidth> globalSum{}, globalSumSq{};
+    ULong64_t nodeCount = 0;
+
+    for (const auto& graph : graphs) {
+        const std::size_t count = graph.nodeTypes.size();
+        for (std::size_t n = 0; n < count; ++n) {
+            for (std::size_t f = 0; f < GnnNodeFeatureWidth; ++f) {
+                const double value = graph.nodeFeatures[n * GnnNodeFeatureWidth + f];
+                nodeSum[f] += value;
+                nodeSumSq[f] += value * value;
+            }
+        }
+        nodeCount += count;
+
+        for (std::size_t f = 0; f < GnnGlobalFeatureWidth; ++f) {
+            const double value = graph.globalFeatures[f];
+            globalSum[f] += value;
+            globalSumSq[f] += value * value;
+        }
+    }
+
+    if (nodeCount == 0 || graphs.empty())
+        throw std::runtime_error("Cannot normalize empty GNN training graphs");
+
+    for (std::size_t f = 0; f < GnnNodeFeatureWidth; ++f) {
+        stats.nodeMean[f] = nodeSum[f] / nodeCount;
+        const double variance = std::max(
+            0.0, nodeSumSq[f] / nodeCount - stats.nodeMean[f] * stats.nodeMean[f]);
+        stats.nodeScale[f] = std::sqrt(variance);
+        if (stats.nodeScale[f] < 1e-6) stats.nodeScale[f] = 1.0;
+    }
+
+    for (std::size_t f = 0; f < GnnGlobalFeatureWidth; ++f) {
+        stats.globalMean[f] = globalSum[f] / graphs.size();
+        const double variance = std::max(
+            0.0, globalSumSq[f] / graphs.size() -
+                     stats.globalMean[f] * stats.globalMean[f]);
+        stats.globalScale[f] = std::sqrt(variance);
+        if (stats.globalScale[f] < 1e-6) stats.globalScale[f] = 1.0;
+    }
+
+    return stats;
+}
+
+std::vector<GnnSample> makeDrellYanGnnSamples(
+    const std::vector<GnnRawGraph>& graphs,
+    const GnnFeatureStats& stats)
+{
+    const auto options =
+        torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCPU);
+    std::vector<GnnSample> samples;
+    samples.reserve(graphs.size());
+
+    for (const auto& graph : graphs) {
+        const int64_t n = static_cast<int64_t>(graph.nodeTypes.size());
+        std::vector<float> nodes(n * GnnModelNodeWidth, 0.0f);
+        std::vector<float> globals(GnnGlobalFeatureWidth, 0.0f);
+
+        for (int64_t i = 0; i < n; ++i) {
+            for (int64_t f = 0; f < GnnNodeFeatureWidth; ++f) {
+                const double value = graph.nodeFeatures[i * GnnNodeFeatureWidth + f];
+                nodes[i * GnnModelNodeWidth + f] =
+                    static_cast<float>((value - stats.nodeMean[f]) / stats.nodeScale[f]);
+            }
+            nodes[i * GnnModelNodeWidth + GnnNodeFeatureWidth +
+                  graph.nodeTypes[i]] = 1.0f;
+        }
+
+        for (int64_t f = 0; f < GnnGlobalFeatureWidth; ++f)
+            globals[f] = static_cast<float>(
+                (graph.globalFeatures[f] - stats.globalMean[f]) / stats.globalScale[f]);
+
+        GnnSample sample;
+        sample.index = graph.index;
+        sample.nodes = torch::from_blob(
+            nodes.data(), {n, GnnModelNodeWidth}, options).clone();
+        sample.adjacency = torch::from_blob(
+            const_cast<float*>(graph.adjacency.data()), {n, n}, options).clone();
+        sample.globals = torch::from_blob(
+            globals.data(), {1, GnnGlobalFeatureWidth}, options).clone();
+        sample.label = graph.label;
+        samples.push_back(std::move(sample));
+    }
+
+    return samples;
+}
+
+struct DrellYanGnnImpl : torch::nn::Module {
+    torch::nn::Linear conv1{nullptr}, conv2{nullptr};
+    torch::nn::Linear dense1{nullptr}, dense2{nullptr}, output{nullptr};
+    torch::nn::Dropout dropout{nullptr};
+
+    explicit DrellYanGnnImpl(double dropoutProbability)
+    {
+        conv1 = register_module("conv1",
+            torch::nn::Linear(GnnModelNodeWidth, 64));
+        conv2 = register_module("conv2", torch::nn::Linear(64, 64));
+        dense1 = register_module("dense1",
+            torch::nn::Linear(64 + GnnGlobalFeatureWidth, 64));
+        dense2 = register_module("dense2", torch::nn::Linear(64, 32));
+        output = register_module("output", torch::nn::Linear(32, 1));
+        dropout = register_module(
+            "dropout", torch::nn::Dropout(dropoutProbability));
+    }
+
+    torch::Tensor forward(
+        torch::Tensor nodes, torch::Tensor adjacency, torch::Tensor globals)
+    {
+        auto hidden = torch::relu(torch::matmul(adjacency, conv1->forward(nodes)));
+        hidden = dropout->forward(hidden);
+        hidden = torch::relu(torch::matmul(adjacency, conv2->forward(hidden)));
+
+        auto pooled = hidden.mean(0).unsqueeze(0);
+        auto combined = torch::cat({pooled, globals}, 1);
+        auto connected = dropout->forward(torch::relu(dense1->forward(combined)));
+        connected = torch::relu(dense2->forward(connected));
+        return output->forward(connected).reshape({-1});
+    }
+};
+TORCH_MODULE(DrellYanGnn);
+
+GnnMetrics evaluateDrellYanGnnSamples(
+    DrellYanGnn& model,
+    const std::vector<GnnSample>& samples,
+    double threshold,
+    PredictionResult* predictions = nullptr)
+{
+    if (samples.empty())
+        throw std::runtime_error("Cannot evaluate empty GNN data");
+
+    GnnMetrics result;
+    double lossSum = 0.0;
+    torch::NoGradGuard noGrad;
+    model->eval();
+
+    for (const auto& sample : samples) {
+        auto logits = model->forward(
+            sample.nodes, sample.adjacency, sample.globals);
+        auto labels = torch::full({1}, sample.label, torch::kFloat32);
+        const double loss =
+            torch::nn::functional::binary_cross_entropy_with_logits(
+                logits, labels).item<double>();
+        const double probability = torch::sigmoid(logits).item<double>();
+        const bool predicted = probability >= threshold;
+        const bool actual = sample.label > 0.5f;
+
+        if (predictions) {
+            if (predicted) predictions->selectedIndices->insert(sample.index);
+            else predictions->rejectedIndices.push_back(sample.index);
+            predictions->scoredEvents.emplace_back(
+                static_cast<float>(probability), actual ? 1 : 0);
+        }
+
+        if (actual && predicted) ++result.tp;
+        else if (!actual && !predicted) ++result.tn;
+        else if (!actual && predicted) ++result.fp;
+        else ++result.fn;
+
+        lossSum += loss;
+    }
+
+    const double total = result.tp + result.tn + result.fp + result.fn;
+    result.loss = lossSum / total;
+    result.accuracy = (result.tp + result.tn) / total;
+    result.precision = result.tp + result.fp > 0
+        ? static_cast<double>(result.tp) / (result.tp + result.fp) : 0.0;
+    return result;
+}
+
+std::string trainDrellYanGnn(
+    const std::string& trainFile,
+    const std::string& validationFile,
+    const std::string& modelFile,
+    unsigned randomSeed,
+    unsigned numberOfEpochs,
+    unsigned earlyStoppingPatience,
+    int64_t batchSize,
+    double learningRate,
+    double weightDecay,
+    double dropoutProbability,
+    double decisionThreshold,
+    double earlyStoppingMinDelta,
+    unsigned numberOfThreads)
+{
+    if (trainFile.empty() || validationFile.empty() || modelFile.empty())
+        throw std::runtime_error("GNN input and model paths must not be empty");
+    if (numberOfEpochs == 0 || earlyStoppingPatience == 0 ||
+        batchSize <= 0 || numberOfThreads == 0)
+        throw std::runtime_error("Invalid GNN epochs, patience, batch size, or threads");
+    if (!std::isfinite(learningRate) || learningRate <= 0.0 ||
+        !std::isfinite(weightDecay) || weightDecay < 0.0 ||
+        !std::isfinite(dropoutProbability) || dropoutProbability < 0.0 ||
+        dropoutProbability >= 1.0 ||
+        !std::isfinite(decisionThreshold) || decisionThreshold < 0.0 ||
+        decisionThreshold > 1.0 ||
+        !std::isfinite(earlyStoppingMinDelta) || earlyStoppingMinDelta < 0.0)
+        throw std::runtime_error("Invalid GNN training parameter");
+
+    at::set_num_threads(static_cast<int>(numberOfThreads));
+    torch::manual_seed(randomSeed);
+
+    auto trainingRaw = loadDrellYanGnnGraphs(trainFile);
+    auto validationRaw = loadDrellYanGnnGraphs(validationFile);
+    const GnnFeatureStats stats = fitDrellYanGnnStats(trainingRaw);
+    auto training = makeDrellYanGnnSamples(trainingRaw, stats);
+    auto validation = makeDrellYanGnnSamples(validationRaw, stats);
+
+    const auto tensorOptions =
+        torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCPU);
+    DrellYanGnn model(dropoutProbability);
+    torch::optim::Adam optimizer(
+        model->parameters(),
+        torch::optim::AdamOptions(learningRate).weight_decay(weightDecay));
+
+    std::vector<torch::Tensor> bestParameters;
+    double bestValidationLoss = std::numeric_limits<double>::infinity();
+    unsigned epochsWithoutImprovement = 0;
+    unsigned bestEpoch = 0;
+    std::mt19937 rng(randomSeed);
+
+    logLine("\n--- GNN TRAINING ---");
+    logValue("GNN training graphs", training.size());
+    logValue("GNN validation graphs", validation.size());
+
+    for (unsigned epoch = 0; epoch < numberOfEpochs; ++epoch) {
+        model->train();
+        std::vector<std::size_t> order(training.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::shuffle(order.begin(), order.end(), rng);
+
+        double trainingLossSum = 0.0;
+        for (std::size_t start = 0; start < order.size();
+             start += static_cast<std::size_t>(batchSize)) {
+            const std::size_t count = std::min<std::size_t>(
+                static_cast<std::size_t>(batchSize), order.size() - start);
+            optimizer.zero_grad();
+
+            for (std::size_t j = 0; j < count; ++j) {
+                const auto& sample = training[order[start + j]];
+                auto logits = model->forward(
+                    sample.nodes, sample.adjacency, sample.globals);
+                auto labels = torch::full({1}, sample.label, tensorOptions);
+                auto loss =
+                    torch::nn::functional::binary_cross_entropy_with_logits(
+                        logits, labels);
+                const double value = loss.item<double>();
+                if (!std::isfinite(value))
+                    throw std::runtime_error("GNN training loss is non-finite");
+
+                (loss / static_cast<double>(count)).backward();
+                trainingLossSum += value;
+            }
+            optimizer.step();
+        }
+
+        const double trainingLoss = trainingLossSum / training.size();
+        const GnnMetrics validationMetrics =
+            evaluateDrellYanGnnSamples(model, validation, decisionThreshold);
+
+        std::cout << "GNN epoch " << epoch + 1 << "/" << numberOfEpochs
+                  << " train_loss=" << trainingLoss
+                  << " val_loss=" << validationMetrics.loss
+                  << " val_accuracy=" << validationMetrics.accuracy
+                  << " val_precision=" << validationMetrics.precision
+                  << " TP=" << validationMetrics.tp
+                  << " TN=" << validationMetrics.tn
+                  << " FP=" << validationMetrics.fp
+                  << " FN=" << validationMetrics.fn << '\n';
+
+        logValue("GNN epoch", epoch + 1);
+        logValue("GNN training loss", trainingLoss);
+        logValue("GNN validation loss", validationMetrics.loss);
+        logValue("GNN validation accuracy", validationMetrics.accuracy);
+        logValue("GNN validation precision", validationMetrics.precision);
+
+        if (validationMetrics.loss <
+            bestValidationLoss - earlyStoppingMinDelta) {
+            bestValidationLoss = validationMetrics.loss;
+            bestEpoch = epoch + 1;
+            epochsWithoutImprovement = 0;
+            bestParameters.clear();
+            for (const auto& parameter : model->parameters())
+                bestParameters.push_back(parameter.detach().clone());
+        } else if (++epochsWithoutImprovement >= earlyStoppingPatience) {
+            break;
+        }
+    }
+
+    if (bestParameters.empty())
+        throw std::runtime_error("GNN training produced no validation checkpoint");
+
+    {
+        torch::NoGradGuard noGrad;
+        auto parameters = model->parameters();
+        for (std::size_t i = 0; i < parameters.size(); ++i)
+            parameters[i].copy_(bestParameters[i]);
+    }
+
+    const std::filesystem::path outputPath(modelFile);
+    if (!outputPath.parent_path().empty())
+        std::filesystem::create_directories(outputPath.parent_path());
+
+    std::vector<double> nodeMean(stats.nodeMean.begin(), stats.nodeMean.end());
+    std::vector<double> nodeScale(stats.nodeScale.begin(), stats.nodeScale.end());
+    std::vector<double> globalMean(stats.globalMean.begin(), stats.globalMean.end());
+    std::vector<double> globalScale(stats.globalScale.begin(), stats.globalScale.end());
+
+    torch::serialize::OutputArchive archive, modelArchive;
+    model->eval();
+    model->save(modelArchive);
+    archive.write("model", modelArchive);
+    archive.write("node_mean", torch::tensor(nodeMean, torch::kFloat64), true);
+    archive.write("node_scale", torch::tensor(nodeScale, torch::kFloat64), true);
+    archive.write("global_mean", torch::tensor(globalMean, torch::kFloat64), true);
+    archive.write("global_scale", torch::tensor(globalScale, torch::kFloat64), true);
+    archive.save_to(modelFile);
+
+    logValue("GNN best epoch", bestEpoch);
+    logValue("GNN model file", modelFile);
+    std::cout << "Saved GNN model: " << modelFile << '\n';
+    return modelFile;
+}
+
+PredictionResult evaluateDrellYanGnn(
+    const std::string& testFile,
+    const std::string& modelFile,
+    double decisionThreshold,
+    double dropoutProbability,
+    unsigned numberOfThreads)
+{
+    if (!std::isfinite(decisionThreshold) ||
+        decisionThreshold < 0.0 || decisionThreshold > 1.0 ||
+        numberOfThreads == 0)
+        throw std::runtime_error("Invalid GNN evaluation parameter");
+
+    at::set_num_threads(static_cast<int>(numberOfThreads));
+    auto testRaw = loadDrellYanGnnGraphs(testFile);
+
+    torch::serialize::InputArchive archive, modelArchive;
+    archive.load_from(modelFile);
+    archive.read("model", modelArchive);
+
+    DrellYanGnn model(dropoutProbability);
+    model->load(modelArchive);
+
+    torch::Tensor nodeMeanTensor, nodeScaleTensor;
+    torch::Tensor globalMeanTensor, globalScaleTensor;
+    archive.read("node_mean", nodeMeanTensor, true);
+    archive.read("node_scale", nodeScaleTensor, true);
+    archive.read("global_mean", globalMeanTensor, true);
+    archive.read("global_scale", globalScaleTensor, true);
+
+    GnnFeatureStats stats;
+    for (int64_t i = 0; i < GnnNodeFeatureWidth; ++i) {
+        stats.nodeMean[i] = nodeMeanTensor[i].item<double>();
+        stats.nodeScale[i] = nodeScaleTensor[i].item<double>();
+    }
+    for (int64_t i = 0; i < GnnGlobalFeatureWidth; ++i) {
+        stats.globalMean[i] = globalMeanTensor[i].item<double>();
+        stats.globalScale[i] = globalScaleTensor[i].item<double>();
+    }
+
+    const auto testing = makeDrellYanGnnSamples(testRaw, stats);
+    PredictionResult predictions;
+    const GnnMetrics result =
+        evaluateDrellYanGnnSamples(model, testing, decisionThreshold, &predictions);
+    const ULong64_t total = result.tp + result.tn + result.fp + result.fn;
+
+    predictions.truePositive = result.tp;
+    predictions.trueNegative = result.tn;
+    predictions.falsePositive = result.fp;
+    predictions.falseNegative = result.fn;
+    predictions.evaluatedEvents = total;
+
+    std::cout << "\n--- GNN TEST RESULTS ---\n"
+              << "Events: " << total << '\n'
+              << "Accuracy: " << result.accuracy << '\n'
+              << "Precision: " << result.precision << '\n'
+              << "TP=" << result.tp << " TN=" << result.tn
+              << " FP=" << result.fp << " FN=" << result.fn << '\n';
+
+    logLine("\n--- GNN TEST RESULTS ---");
+    logValue("GNN model file", modelFile);
+    logValue("GNN test events", total);
+    logValue("GNN decision threshold", decisionThreshold);
+    logValue("GNN test loss", result.loss);
+    logValue("GNN test accuracy", result.accuracy);
+    logValue("GNN test precision", result.precision);
+    logValue("GNN test TP", result.tp);
+    logValue("GNN test TN", result.tn);
+    logValue("GNN test FP", result.fp);
+    logValue("GNN test FN", result.fn);
+
+    return predictions;
 }
 
 #endif

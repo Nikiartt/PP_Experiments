@@ -1,0 +1,35 @@
+Drell-Yan NN run 206
+
+[BDT model parameters]
+Method: BDTG
+Boost type: Gradient
+Number of trees: 6
+Maximum depth: 50
+Minimum node size [%]: 0.001
+Bagged sample fraction: 0.05
+Number of cuts: 30
+Shrinkage: 0.01
+Random seed: 1
+Decision threshold: 0
+[Graph GNN model parameters]
+Method: Graph convolutional neural network
+Device: CPU
+Graph convolution layers: 2 x 64
+Connected layers: 64, 32, 1
+Optimizer: Adam
+Loss: BCEWithLogitsLoss
+Input normalization: Training graph node and global means and scales
+Epochs: 5
+Early stopping patience: 6
+Batch size: 512
+Learning rate: 0.001
+Weight decay: 0.0001
+Dropout probability: 0.1
+Random seed: 1
+Decision threshold: 0.5
+Model file: MlTemp/GNN/DrellYan_GCN_4files_D5pct_V20pct_E10pct_E5_B512_LR0p001_DO0p10000000000000001_S1.pt
+Training graph file: MlTemp/GraphDY_Integrated/DY_train_4files_D5pct_V20pct_E10pct_graphs.root
+Validation graph file: MlTemp/GraphDY_Integrated/DY_validation_4files_D5pct_V20pct_E10pct_graphs.root
+Test graph file: MlTemp/GraphDY_Integrated/DY_test_4files_D5pct_V20pct_E10pct_graphs.root
+--- CREATE TRAINING AND TESTING DATA ---
+Local NN datasets saved elapsed time: 330.802 s

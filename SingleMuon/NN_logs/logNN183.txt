@@ -1,0 +1,156 @@
+Drell-Yan NN run 183
+
+[NN model parameters]
+Method: LibTorch dense neural network
+Device: CPU
+Optimizer: Adam
+Loss: BCEWithLogitsLoss
+Activation: ReLU
+Input normalization: Training mean and standard deviation
+Hidden layers: 4
+Hidden layer 1 neurons: 128
+Hidden layer 2 neurons: 128
+Hidden layer 3 neurons: 64
+Hidden layer 4 neurons: 32
+Epochs: 1
+Batch size: 1024
+Learning rate: 0.0007
+Weight decay: 0
+Dropout probability: 0
+Random seed: 1
+Decision threshold: 0.5
+Model file: MlTemp/DrellYan_NN_Adam_WeightedBCE.pt
+Early stopping: 1
+Early stopping patience: 8
+Early stopping minimum validation-loss improvement: 0.0001
+Positive class weight: 1
+Negative class weight: 1
+Evaluation usage [%]: 100
+Loss: Weighted BCE
+Positive class weight: 1
+Negative class weight: 1
+
+--- NN TRAINING FEATURES ---
+Number of features: 26
+Feature 1: MuonCount
+Feature 2: HLT_IsoMu24_f
+Feature 3: MET_pt
+Feature 4: HasMuonTrigger
+Feature 5: MinMuonTriggerDeltaR2
+Feature 6: MaxMuonTriggerPt
+Feature 7: Muon0_exists
+Feature 8: Muon0_pt
+Feature 9: Muon0_eta
+Feature 10: Muon0_charge
+Feature 11: Muon0_isGlobal
+Feature 12: Muon0_nStations
+Feature 13: Muon0_nTrackerLayers
+Feature 14: Muon0_dxy
+Feature 15: Muon0_ptErr
+Feature 16: Muon0_tkRelIso
+Feature 17: Muon1_exists
+Feature 18: Muon1_pt
+Feature 19: Muon1_eta
+Feature 20: Muon1_charge
+Feature 21: Muon1_isGlobal
+Feature 22: Muon1_nStations
+Feature 23: Muon1_nTrackerLayers
+Feature 24: Muon1_dxy
+Feature 25: Muon1_ptErr
+Feature 26: Muon1_tkRelIso
+
+--- NN TRAINING DATA ---
+NN data loading START elapsed time: 1.72054 s
+NN training input events: 5773613
+NN training valid events: 5773613
+NN training skipped non-finite events: 0
+NN training signal: 288391
+NN training background: 5485222
+NN testing input events: 1445127
+NN testing valid events: 1445127
+NN testing skipped non-finite events: 0
+NN testing signal: 71604
+NN testing background: 1373523
+NN data loading END elapsed time: 37.6258 s
+NN training events total: 5773613
+NN training true events: 288391
+NN training negative events: 5485222
+NN training baseline accuracy (always background): 0.95005
+NN testing baseline accuracy (always background): 0.950451
+NN optimizer: Adam
+
+--- NN TRAINING HISTORY ---
+NN Training START elapsed time: 38.7061 s
+NN epoch: 1
+NN mean training batch loss: 0.0291917
+NN testing loss: 0.0224951
+NN testing accuracy: 0.99096
+NN testing precision: 0.903624
+NN restored best validation loss: 0.0224951
+NN Training END elapsed time: 60.1257 s
+Trained NN model: MlTemp/DrellYan_NN_Adam_WeightedBCE.pt
+NN training COMPLETE elapsed time: 60.236 s
+Trained NN model: MlTemp/DrellYan_NN_Adam_WeightedBCE.pt
+Good JSON run count: 423
+First JSON run: 273150
+First JSON run lumi-range count: 1
+Unique certified luminosity blocks: 1471
+Integrated luminosity [fb^-1]: 0.271945
+Good JSON run count: 423
+First JSON run: 273150
+First JSON run lumi-range count: 1
+
+--- NN EVALUATION DATA ---
+Testing dataframe events: 6181964
+Testing dataframe DY events: 309625
+Testing dataframe DY [%]: 5.00852
+NN evaluation input events: 6181964
+NN evaluation valid events: 6181962
+NN evaluation skipped non-finite events: 2
+NN evaluation signal: 309625
+NN evaluation background: 5872337
+
+--- NN evaluation ---
+Model file: MlTemp/DrellYan_NN_Adam_WeightedBCE.pt
+Evaluation usage [%]: 100
+Evaluation random seed: 1
+Evaluation batch size: 1024
+Evaluation threads: 8
+Evaluated events: 6181962
+Model selected events: 314013
+Decision threshold: 0.5
+True positives: 283707
+True negatives: 5.84203e+06
+False positives: 30306
+False negatives: 25918
+Accuracy: 0.990905
+PRECISION: 0.903488
+Recall: 0.916292
+Background rejection: 0.994839
+F1: 0.909845
+ROC AUC: 0.998262
+Log-loss: 0.0229646
+S/sqrt(S+B): 506.286
+NN model comparison input events: 6181964
+NN model comparison valid events: 6181962
+NN model comparison skipped non-finite events: 2
+NN model comparison signal: 309625
+NN model comparison background: 5872337
+NN comparison model evaluated: MlTemp/NN_128_128_64_32_Adam_BS_1024.pt
+NN comparison model evaluated: MlTemp/NN_128_128_64_32_RMSprop_BS_1024.pt
+NN comparison model evaluated: MlTemp/NN_128_64_32_Adam_BS_1024.pt
+NN comparison model evaluated: MlTemp/NN_128_64_Adam_BS_1024.pt
+NN comparison model evaluated: MlTemp/NN_128_64_Adam_BS_32.pt
+NN comparison model evaluated: MlTemp/NN_128_128_64_32_Adam_BS_1024_DO_03.pt
+NN model comparison figure saved: Images/NNS_LeadingMuon_pt_metrics.png
+NN model comparison figure saved: Images/NNS_LeadingMuon_eta_metrics.png
+NN model comparison figure saved: Images/NNS_LeadingMuon_phi_metrics.png
+NN model comparison figure saved: Images/NNS_SubleadingMuon_pt_metrics.png
+NN model comparison figure saved: Images/NNS_SubleadingMuon_eta_metrics.png
+NN model comparison figure saved: Images/NNS_SubleadingMuon_phi_metrics.png
+NN model comparison figure saved: Images/NNS_Dimuon_mass_metrics.png
+NN model comparison figure saved: Images/NNS_Dimuon_pt_metrics.png
+NN model comparison figure saved: Images/NNS_Dimuon_rapidity_metrics.png
+NN model comparison figure saved: Images/NNS_Dimuon_phi_metrics.png
+NN evaluation COMPLETE elapsed time: 217.366 s
+MlRun complete elapsed time: 217.392 s

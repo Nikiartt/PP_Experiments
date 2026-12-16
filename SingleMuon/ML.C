@@ -930,6 +930,299 @@ struct MlFractionSample {
     int color;
 };
 
+
+using GraphFloatVec = ROOT::VecOps::RVec<Float_t>;
+using GraphIntVec = ROOT::VecOps::RVec<Int_t>;
+using GraphBoolVec = ROOT::VecOps::RVec<Bool_t>;
+using GraphByteVec = ROOT::VecOps::RVec<UChar_t>;
+
+void GraphCheckSizes(const std::string& collection, std::size_t expected,
+                     std::initializer_list<std::size_t> sizes)
+{
+    for (const auto size : sizes)
+        if (size != expected)
+            throw std::runtime_error("Mismatched " + collection + " branch lengths");
+}
+
+float GraphFinite(float value)
+{
+    return std::isfinite(value) ? value : 0.0f;
+}
+
+void GraphAppendNode(float pt, float eta, float phi, float mass, float charge,
+                     float isolation, float idScore, float tagScore, float auxiliary,
+                     GraphFloatVec& features)
+{
+    pt = GraphFinite(pt);
+    eta = GraphFinite(eta);
+    phi = GraphFinite(phi);
+    mass = GraphFinite(mass);
+
+    for (const float value : {
+             pt, eta, std::sin(phi), std::cos(phi), mass, charge,
+             isolation, idScore, tagScore, auxiliary})
+        features.push_back(GraphFinite(value));
+}
+
+GraphIntVec GraphBuildNodeTypes(
+    const GraphFloatVec& muPt, const GraphFloatVec& elePt,
+    const GraphFloatVec& jetPt, const GraphFloatVec& photonPt,
+    const GraphFloatVec& tauPt)
+{
+    GraphIntVec types;
+    types.reserve(muPt.size() + elePt.size() + jetPt.size() +
+                  photonPt.size() + tauPt.size());
+    for (std::size_t i = 0; i < muPt.size(); ++i) types.push_back(0);
+    for (std::size_t i = 0; i < elePt.size(); ++i) types.push_back(1);
+    for (std::size_t i = 0; i < jetPt.size(); ++i) types.push_back(2);
+    for (std::size_t i = 0; i < photonPt.size(); ++i) types.push_back(3);
+    for (std::size_t i = 0; i < tauPt.size(); ++i) types.push_back(4);
+    return types;
+}
+
+GraphFloatVec GraphBuildNodeFeatures(
+    const GraphFloatVec& muPt, const GraphFloatVec& muEta,
+    const GraphFloatVec& muPhi, const GraphFloatVec& muMass,
+    const GraphIntVec& muCharge, const GraphFloatVec& muIso,
+    const GraphBoolVec& muMediumId, const GraphFloatVec& muDxy,
+    const GraphFloatVec& elePt, const GraphFloatVec& eleEta,
+    const GraphFloatVec& elePhi, const GraphFloatVec& eleMass,
+    const GraphIntVec& eleCharge, const GraphFloatVec& eleIso,
+    const GraphIntVec& eleCutBased, const GraphBoolVec& eleConvVeto,
+    const GraphFloatVec& eleDxy,
+    const GraphFloatVec& jetPt, const GraphFloatVec& jetEta,
+    const GraphFloatVec& jetPhi, const GraphFloatVec& jetMass,
+    const GraphIntVec& jetId, const GraphFloatVec& jetBtag,
+    const GraphFloatVec& jetQgl,
+    const GraphFloatVec& photonPt, const GraphFloatVec& photonEta,
+    const GraphFloatVec& photonPhi, const GraphFloatVec& photonMass,
+    const GraphFloatVec& photonIso, const GraphIntVec& photonCutBased,
+    const GraphBoolVec& photonElectronVeto, const GraphFloatVec& photonR9,
+    const GraphFloatVec& tauPt, const GraphFloatVec& tauEta,
+    const GraphFloatVec& tauPhi, const GraphFloatVec& tauMass,
+    const GraphIntVec& tauCharge, const GraphFloatVec& tauIso,
+    const GraphByteVec& tauDeepTau, const GraphIntVec& tauDecayMode)
+{
+    GraphCheckSizes("Muon", muPt.size(), {
+        muEta.size(), muPhi.size(), muMass.size(), muCharge.size(),
+        muIso.size(), muMediumId.size(), muDxy.size()
+    });
+    GraphCheckSizes("Electron", elePt.size(), {
+        eleEta.size(), elePhi.size(), eleMass.size(), eleCharge.size(),
+        eleIso.size(), eleCutBased.size(), eleConvVeto.size(), eleDxy.size()
+    });
+    GraphCheckSizes("Jet", jetPt.size(), {
+        jetEta.size(), jetPhi.size(), jetMass.size(), jetId.size(),
+        jetBtag.size(), jetQgl.size()
+    });
+    GraphCheckSizes("Photon", photonPt.size(), {
+        photonEta.size(), photonPhi.size(), photonMass.size(), photonIso.size(),
+        photonCutBased.size(), photonElectronVeto.size(), photonR9.size()
+    });
+    GraphCheckSizes("Tau", tauPt.size(), {
+        tauEta.size(), tauPhi.size(), tauMass.size(), tauCharge.size(),
+        tauIso.size(), tauDeepTau.size(), tauDecayMode.size()
+    });
+
+    GraphFloatVec features;
+    const std::size_t nodeCount =
+        muPt.size() + elePt.size() + jetPt.size() + photonPt.size() + tauPt.size();
+    features.reserve(nodeCount * 10);
+
+    for (std::size_t i = 0; i < muPt.size(); ++i)
+        GraphAppendNode(muPt[i], muEta[i], muPhi[i], muMass[i], muCharge[i],
+                        muIso[i], muMediumId[i], 0.0f, muDxy[i], features);
+    for (std::size_t i = 0; i < elePt.size(); ++i)
+        GraphAppendNode(elePt[i], eleEta[i], elePhi[i], eleMass[i], eleCharge[i],
+                        eleIso[i], eleCutBased[i], eleConvVeto[i], eleDxy[i], features);
+    for (std::size_t i = 0; i < jetPt.size(); ++i)
+        GraphAppendNode(jetPt[i], jetEta[i], jetPhi[i], jetMass[i], 0.0f,
+                        0.0f, jetId[i], jetBtag[i], jetQgl[i], features);
+    for (std::size_t i = 0; i < photonPt.size(); ++i)
+        GraphAppendNode(photonPt[i], photonEta[i], photonPhi[i], photonMass[i], 0.0f,
+                        photonIso[i], photonCutBased[i], photonElectronVeto[i],
+                        photonR9[i], features);
+    for (std::size_t i = 0; i < tauPt.size(); ++i)
+        GraphAppendNode(tauPt[i], tauEta[i], tauPhi[i], tauMass[i], tauCharge[i],
+                        tauIso[i], tauDeepTau[i], 0.0f, tauDecayMode[i], features);
+
+    return features;
+}
+
+GraphIntVec GraphBuildEdgeSources(const GraphIntVec& nodeTypes)
+{
+    GraphIntVec result;
+    for (std::size_t src = 0; src < nodeTypes.size(); ++src)
+        for (std::size_t dst = 0; dst < nodeTypes.size(); ++dst)
+            if (src != dst) result.push_back(static_cast<Int_t>(src));
+    return result;
+}
+
+GraphIntVec GraphBuildEdgeDestinations(const GraphIntVec& nodeTypes)
+{
+    GraphIntVec result;
+    for (std::size_t src = 0; src < nodeTypes.size(); ++src)
+        for (std::size_t dst = 0; dst < nodeTypes.size(); ++dst)
+            if (src != dst) result.push_back(static_cast<Int_t>(dst));
+    return result;
+}
+
+GraphFloatVec GraphBuildEdgeFeatures(
+    const GraphIntVec& nodeTypes, const GraphFloatVec& nodeFeatures)
+{
+    constexpr std::size_t width = 10;
+    if (nodeFeatures.size() != nodeTypes.size() * width)
+        throw std::runtime_error("Graph node feature length does not match node count");
+
+    GraphFloatVec result;
+    result.reserve(nodeTypes.size() * (nodeTypes.size() - 1) * 4);
+
+    for (std::size_t src = 0; src < nodeTypes.size(); ++src) {
+        for (std::size_t dst = 0; dst < nodeTypes.size(); ++dst) {
+            if (src == dst) continue;
+
+            const std::size_t a = src * width;
+            const std::size_t b = dst * width;
+            const float dEta = nodeFeatures[a + 1] - nodeFeatures[b + 1];
+            const float sinDPhi =
+                nodeFeatures[a + 2] * nodeFeatures[b + 3] -
+                nodeFeatures[a + 3] * nodeFeatures[b + 2];
+            const float cosDPhi =
+                nodeFeatures[a + 3] * nodeFeatures[b + 3] +
+                nodeFeatures[a + 2] * nodeFeatures[b + 2];
+            const float dPhi = std::atan2(sinDPhi, cosDPhi);
+            result.insert(result.end(), {
+                dEta, std::sin(dPhi), std::cos(dPhi),
+                std::sqrt(dEta * dEta + dPhi * dPhi)
+            });
+        }
+    }
+    return result;
+}
+
+GraphFloatVec GraphBuildGlobalFeatures(
+    Float_t metPt, Float_t metPhi, Int_t goodVertices, Float_t rho)
+{
+    const float phi = GraphFinite(metPhi);
+    return {GraphFinite(metPt), std::sin(phi), std::cos(phi),
+            static_cast<float>(goodVertices), GraphFinite(rho)};
+}
+
+ROOT::RDF::RNode GraphAddColumns(ROOT::RDF::RNode df)
+{
+    return df
+        .Define("node_type", GraphBuildNodeTypes,
+            {"Muon_pt", "Electron_pt", "Jet_pt", "Photon_pt", "Tau_pt"})
+        .Define("node_features", GraphBuildNodeFeatures, {
+            "Muon_pt", "Muon_eta", "Muon_phi", "Muon_mass", "Muon_charge",
+            "Muon_pfRelIso04_all", "Muon_mediumId", "Muon_dxy",
+            "Electron_pt", "Electron_eta", "Electron_phi", "Electron_mass",
+            "Electron_charge", "Electron_miniPFRelIso_all", "Electron_cutBased",
+            "Electron_convVeto", "Electron_dxy",
+            "Jet_pt", "Jet_eta", "Jet_phi", "Jet_mass", "Jet_jetId",
+            "Jet_btagDeepFlavB", "Jet_qgl",
+            "Photon_pt", "Photon_eta", "Photon_phi", "Photon_mass",
+            "Photon_pfRelIso03_all", "Photon_cutBased", "Photon_electronVeto",
+            "Photon_r9",
+            "Tau_pt", "Tau_eta", "Tau_phi", "Tau_mass", "Tau_charge",
+            "Tau_rawIso", "Tau_idDeepTau2017v2p1VSjet", "Tau_decayMode"
+        })
+        .Define("edge_src", GraphBuildEdgeSources, {"node_type"})
+        .Define("edge_dst", GraphBuildEdgeDestinations, {"node_type"})
+        .Define("edge_features", GraphBuildEdgeFeatures, {"node_type", "node_features"})
+        .Define("global_features", GraphBuildGlobalFeatures,
+            {"MET_pt", "MET_phi", "PV_npvsGood", "fixedGridRhoFastjetAll"});
+}
+
+void PrintTreeEntryCounts(const std::string& heading,
+                          const std::string& treeName,
+                          const std::vector<std::string>& paths)
+{
+    std::cout << heading << '\n';
+    for (const auto& path : paths) {
+        std::unique_ptr<TFile> file(TFile::Open(path.c_str(), "READ"));
+        if (!file || file->IsZombie())
+            throw std::runtime_error("Cannot count events in: " + path);
+
+        auto* tree = dynamic_cast<TTree*>(file->Get(treeName.c_str()));
+        if (!tree)
+            throw std::runtime_error("Missing tree " + treeName + " in: " + path);
+
+        std::cout << "  " << path << ": " << tree->GetEntries() << " events\n";
+    }
+}
+
+void GraphWriteMetadata(const std::string& path)
+{
+    std::unique_ptr<TFile> file(TFile::Open(path.c_str(), "UPDATE"));
+    if (!file || file->IsZombie())
+        throw std::runtime_error("Cannot write graph metadata: " + path);
+
+    file->cd();
+    TNamed("NodeTypeCodes", "0=Muon;1=Electron;2=Jet;3=Photon;4=Tau").Write();
+    TNamed("NodeFeatureOrder",
+        "pt,eta,sinPhi,cosPhi,mass,charge,isolation,idScore,tagScore,auxiliary").Write();
+    TNamed("EdgeFeatureOrder",
+        "deltaEta,sinDeltaPhi,cosDeltaPhi,deltaR; directed complete graph; no self edges").Write();
+    TNamed("GlobalFeatureOrder",
+        "MET_pt,sinMETPhi,cosMETPhi,PV_npvsGood,fixedGridRhoFastjetAll").Write();
+    TParameter<int>("NodeFeatureWidth", 10).Write();
+    TParameter<int>("EdgeFeatureWidth", 4).Write();
+    TParameter<int>("GlobalFeatureWidth", 5).Write();
+}
+
+template <typename ValidationSelector>
+void SaveGraphFiles(
+    ROOT::RDF::RNode selectedTraining,
+    ROOT::RDF::RNode testingNode,
+    const std::string& trainPath,
+    const std::string& validationPath,
+    const std::string& testPath,
+    ValidationSelector selectValidation)
+{
+    gSystem->mkdir("MlTemp/GraphDY_Integrated", true);
+
+    const std::vector<std::string> graphColumns = {
+        "node_type", "node_features", "edge_src", "edge_dst", "edge_features",
+        "global_features", "IsDyProcess", "IsTraining", "FILE_CLASSIFICATOR",
+        "SourceFileId", "genWeight", "run", "luminosityBlock", "event", "Index"
+    };
+
+    auto graphTraining = GraphAddColumns(selectedTraining.Filter(
+        [selectValidation](ULong64_t index) { return !selectValidation(index); },
+        {"Index"}));
+    auto graphValidation = GraphAddColumns(
+        selectedTraining.Filter(selectValidation, {"Index"}));
+    auto graphTesting = GraphAddColumns(testingNode);
+
+    ROOT::RDF::RSnapshotOptions options;
+    options.fLazy = true;
+    options.fCompressionAlgorithm = ROOT::RCompressionSetting::EAlgorithm::kLZ4;
+    options.fCompressionLevel = 4;
+
+    auto savedTrain = graphTraining.Snapshot(
+        "GraphEvents", trainPath, graphColumns, options);
+    auto savedValidation = graphValidation.Snapshot(
+        "GraphEvents", validationPath, graphColumns, options);
+    auto savedTest = graphTesting.Snapshot(
+        "GraphEvents", testPath, graphColumns, options);
+
+    ROOT::RDF::RunGraphs(std::vector<ROOT::RDF::RResultHandle>{
+        savedTrain, savedValidation, savedTest
+    });
+
+    for (const auto& path : {trainPath, validationPath, testPath})
+        GraphWriteMetadata(path);
+
+    PrintTreeEntryCounts("Graph event counts:", "GraphEvents", {trainPath, validationPath, testPath});
+
+    std::cout << "Saved direct graph datasets:\n"
+              << "  " << trainPath << '\n'
+              << "  " << validationPath << '\n'
+              << "  " << testPath << '\n';
+}
+
+
 // void createMlMcRealDataFractionPlots(
 //     ROOT::RDF::RNode savedEvaluation,
 //     ROOT::RDF::RNode realTestData,
@@ -1311,7 +1604,7 @@ void MlRun()
 
     //NN PARAMETERS
     const std::vector<int64_t> nnHiddenLayers = {128, 128, 64, 32};
-    const unsigned int nnNumberOfEpochs = 1;
+    const unsigned int nnNumberOfEpochs = 100;
     const int64_t nnBatchSize = 1024;
     const double nnLearningRate = 0.0007;
     const double nnWeightDecay = 0;
@@ -1376,8 +1669,21 @@ void MlRun()
 
 
 
+
+    // GNN PARAMETERS
+    const unsigned gnnRandomSeed = 1;
+    const unsigned gnnNumberOfEpochs = 10;
+    const unsigned gnnEarlyStoppingPatience = 6;
+    const int64_t gnnBatchSize = 512;
+    const double gnnLearningRate = 0.001;
+    const double gnnWeightDecay = 0.0001;
+    const double gnnDropoutProbability = 0.10;
+    const double gnnDecisionThreshold = 0.50;
+    const double gnnEarlyStoppingMinDelta = 0.0001;
+
     const bool UseNeuralNetwork = true;
-    const bool UseBDT = false;
+    const bool UseBDT = true;
+    const bool UseGraphNeuralNetwork = true;
 
     std::string nnModelFile = "MlTemp/DrellYan_NN_" + nnOptimizerName;
     if (nnUseFocalLoss) {
@@ -1425,7 +1731,7 @@ void MlRun()
     }
 
     
-    const bool PrepareLocalData = false; // Set true once to rebuild the local MC files.
+    const bool PrepareLocalData = false ; // Set true once to rebuild the local MC files.
     const bool UseSMOTE = false;
     const size_t SmoteKNeighbors = 5;
     const double SmoteTargetRatio = 1.0; // Target IsDyProcess=true / background ratio.
@@ -1453,11 +1759,46 @@ void MlRun()
     const std::string settings = baseSettings + smoteTag;
 
     const std::string trainFile = localDir + "/DY_train_" + settings + ".root";
-    const std::string rawTrainFile = UseSMOTE
-        ? localDir + "/DY_train_" + settings + "_preSmote.root"
-        : trainFile;
+    const std::string rawTrainFile = UseSMOTE ? localDir + "/DY_train_" + settings + "_preSmote.root" : trainFile;
     const std::string validationFile = localDir + "/DY_validation_" + settings + ".root";
     const std::string evaluationFile = localDir + "/DY_test_" + settings + ".root";
+
+    const std::string graphDir = "MlTemp/GraphDY_Integrated";
+    const std::string graphTrainFile = graphDir + "/DY_train_" + settings + "_graphs.root";
+    const std::string graphValidationFile = graphDir + "/DY_validation_" + settings + "_graphs.root";
+    const std::string graphTestFile = graphDir + "/DY_test_" + settings + "_graphs.root";
+    const std::string graphModelFile =
+        "MlTemp/GNN/DrellYan_GCN_" + settings +
+        "_E" + std::to_string(gnnNumberOfEpochs) +
+        "_B" + std::to_string(gnnBatchSize) +
+        "_LR" + percentTag(gnnLearningRate) +
+        "_DO" + percentTag(gnnDropoutProbability) +
+        "_S" + std::to_string(gnnRandomSeed) + ".pt";
+
+    if (UseGraphNeuralNetwork) {
+        logLine("[Graph GNN model parameters]");
+        logValue("Method", "Graph convolutional neural network");
+        logValue("Device", "CPU");
+        logValue("Graph convolution layers", "2 x 64");
+        logValue("Connected layers", "64, 32, 1");
+        logValue("Optimizer", "Adam");
+        logValue("Loss", "BCEWithLogitsLoss");
+        logValue("Input normalization", "Training graph node and global means and scales");
+        logValue("Epochs", gnnNumberOfEpochs);
+        logValue("Early stopping patience", gnnEarlyStoppingPatience);
+        logValue("Batch size", gnnBatchSize);
+        logValue("Learning rate", gnnLearningRate);
+        logValue("Weight decay", gnnWeightDecay);
+        logValue("Dropout probability", gnnDropoutProbability);
+        logValue("Random seed", gnnRandomSeed);
+        logValue("Decision threshold", gnnDecisionThreshold);
+        logValue("Model file", graphModelFile);
+        logValue("Training graph file", graphTrainFile);
+        logValue("Validation graph file", graphValidationFile);
+        logValue("Test graph file", graphTestFile);
+    }
+
+
     const std::vector<double> crossSectionsPb = {
         5396.0, 687.1, 32.45, 32.51, 75.88, 27.56, 12.08, 54110.0, 2.529e6
     }; // DY, ttbar, top-tW, antitop-tW, WW, WZ, ZZ, W+jets, QCD.
@@ -1467,6 +1808,7 @@ void MlRun()
     if (!PrepareLocalData) {
         ROOT::DisableImplicitMT();
 
+        
         std::vector<double> sumGenWeights(crossSectionsPb.size());
         const std::vector<std::string> savedFiles = {trainFile, validationFile, evaluationFile};
 
@@ -1528,30 +1870,43 @@ void MlRun()
         ROOT::RDataFrame evaluation("Events", evaluationFile);
 
         std::string nnModel, bdtModel;
-        if (UseNeuralNetwork) {
-            nnModel = trainDrellYanNn(
-                features, train, validation, nnModelFile, nnHiddenLayers,
-                nnNumberOfEpochs, nnBatchSize, nnLearningRate, nnWeightDecay,
-                useSGDOptim, useMomentumOptim, useRMSpropOptim, useAdamOptim, useAdamWOptim,
-                nnSGDMomentum, nnMomentumSGDMomentum, nnRMSpropAlpha, nnRMSpropMomentum,
-                nnAdamBeta1, nnAdamBeta2, nnAdamWBeta1, nnAdamWBeta2,
-                nnDropoutProbability, nnRandomSeed, 100.0, numberOfThreads,
-                nnDecisionThreshold, TrainMaxAccuracy , nnUseEarlyStopping,
-                nnEarlyStoppingPatience, nnEarlyStoppingMinDelta,
-                nnUseWeightedBce, nnPositiveClassWeight, nnNegativeClassWeight,
-                nnUseFocalLoss, nnFocalAlpha, nnFocalGamma);
-            logValue("Trained NN model", nnModel);
-        }
-        if (UseBDT) {
-            bdtModel = trainDrellYanBdt(
-                features, train, validation,
-                "MlTemp/TMVA_DY_training.root", "MlTemp/BDT_training_history.root",
-                "DrellYanClassification.weights.xml", "BDTG", "DY_BDT_dataset",
-                numberOfTrees, maximumDepth, minimumNodeSizePercent,
-                baggedSampleFraction, numberOfCuts, shrinkage, randomSeed,
-                100.0, numberOfThreads);
-            logValue("Trained BDT model", bdtModel);
-        }
+        // if (UseNeuralNetwork) {
+        //     nnModel = trainDrellYanNn(
+        //         features, train, validation, nnModelFile, nnHiddenLayers,
+        //         nnNumberOfEpochs, nnBatchSize, nnLearningRate, nnWeightDecay,
+        //         useSGDOptim, useMomentumOptim, useRMSpropOptim, useAdamOptim, useAdamWOptim,
+        //         nnSGDMomentum, nnMomentumSGDMomentum, nnRMSpropAlpha, nnRMSpropMomentum,
+        //         nnAdamBeta1, nnAdamBeta2, nnAdamWBeta1, nnAdamWBeta2,
+        //         nnDropoutProbability, nnRandomSeed, 100.0, numberOfThreads,
+        //         nnDecisionThreshold, TrainMaxAccuracy , nnUseEarlyStopping,
+        //         nnEarlyStoppingPatience, nnEarlyStoppingMinDelta,
+        //         nnUseWeightedBce, nnPositiveClassWeight, nnNegativeClassWeight,
+        //         nnUseFocalLoss, nnFocalAlpha, nnFocalGamma);
+        //     logValue("Trained NN model", nnModel);
+        // }
+        
+        // if (UseBDT) {
+        //     bdtModel = trainDrellYanBdt(
+        //         features, train, validation,
+        //         "MlTemp/TMVA_DY_training.root", "MlTemp/BDT_training_history.root",
+        //         "DrellYanClassification.weights.xml", "BDTG", "DY_BDT_dataset",
+        //         numberOfTrees, maximumDepth, minimumNodeSizePercent,
+        //         baggedSampleFraction, numberOfCuts, shrinkage, randomSeed,
+        //         100.0, numberOfThreads);
+        //     logValue("Trained BDT model", bdtModel);
+        // }
+
+        // std::string gnnModel;
+        // if (UseGraphNeuralNetwork) {
+        //     gnnModel = trainDrellYanGnn(
+        //         graphTrainFile, graphValidationFile, graphModelFile,
+        //         gnnRandomSeed, gnnNumberOfEpochs, gnnEarlyStoppingPatience,
+        //         gnnBatchSize, gnnLearningRate, gnnWeightDecay,
+        //         gnnDropoutProbability, gnnDecisionThreshold,
+        //         gnnEarlyStoppingMinDelta, numberOfThreads);
+        // }
+
+        
 
 
         // Shared remote real-data loading and feature preparation for both models.
@@ -1590,14 +1945,14 @@ void MlRun()
             throw std::runtime_error("Real-data and MC feature lists differ");
 
 
-        PredictionResult nnPrediction, bdtPrediction;
+        PredictionResult nnPrediction, bdtPrediction, gnnPrediction;
         if (UseNeuralNetwork) {
             nnPrediction = evaluateDrellYanNn(
                 features,
                 evaluation,
                 realFeatures.df,
-                nnModel,
-                // "MlTemp/DrellYan_NN_Layers{128.64.32}_Precision0.991984_Epoch47_BEST2026_11_17.pt",
+                // nnModel,
+                "MlTemp/NN_128_128_64_32_Adam_BS_1024_DO_03.pt",
                 nnDecisionThreshold,
                 EvaluationUsagePercentage,
                 HistogramUsagePercentage,
@@ -1614,8 +1969,8 @@ void MlRun()
                 features,
                 evaluation,
                 realFeatures.df,
-                bdtModel,
-                // "MlTemp/DY_BDT_dataset/weights/DrellYanClassification.weights.xml_BDTG.weights.xml",
+                // bdtModel,
+                "MlTemp/DY_BDT_dataset/weights/DrellYanClassification.weights.xml_BDTG.weights.xml",
                 "BDTG",
                 decisionThreshold,
                 EvaluationUsagePercentage,
@@ -1626,7 +1981,17 @@ void MlRun()
                 mcScales);
         }
 
-        if (UseNeuralNetwork && UseBDT) {
+        if (UseGraphNeuralNetwork) {
+            gnnPrediction = evaluateDrellYanGnn(
+                graphTestFile,
+                // gnnModel,
+                "MlTemp/GNN/DrellYan_GCN_4files_D50pct_V20pct_E100pct_E10_B512_LR0p001_BEST_BIG_DATA.pt",
+                gnnDecisionThreshold,
+                gnnDropoutProbability,
+                numberOfThreads);
+        }
+
+        if (UseNeuralNetwork && UseBDT && !UseGraphNeuralNetwork) {
             const ULong64_t histogramKeep =
                 static_cast<ULong64_t>(std::llround(HistogramUsagePercentage * 100.0));
             const ULong64_t evaluationKeep =
@@ -1635,16 +2000,34 @@ void MlRun()
             auto commonHistogramDf = evaluation
                 .Filter([evaluationKeep, randomSeed](ULong64_t index) {
                     return mix64(index ^ static_cast<ULong64_t>(randomSeed) ^
-                                0xd1b54a32d192ed03ULL) % 10000ULL < evaluationKeep;
+                                 0xd1b54a32d192ed03ULL) % 10000ULL < evaluationKeep;
                 }, {"Index"})
                 .Filter([histogramKeep, randomSeed](ULong64_t index) {
                     return (index * 3571ULL + randomSeed) % 10000ULL < histogramKeep;
                 }, {"Index"});
 
             ModelsEvaluation(commonHistogramDf, nnPrediction, bdtPrediction,
-                            nnModel, bdtModel, BackgroundFilesPaths);
+                             nnModel, bdtModel, BackgroundFilesPaths);
         }
 
+        if (UseNeuralNetwork && UseBDT && UseGraphNeuralNetwork) {
+            const ULong64_t histogramKeep =
+                static_cast<ULong64_t>(std::llround(HistogramUsagePercentage * 100.0));
+            const ULong64_t evaluationKeep =
+                static_cast<ULong64_t>(std::llround(EvaluationUsagePercentage * 100.0));
+
+            auto commonHistogramDf = evaluation
+                .Filter([evaluationKeep, randomSeed](ULong64_t index) {
+                    return mix64(index ^ static_cast<ULong64_t>(randomSeed) ^
+                                 0xd1b54a32d192ed03ULL) % 10000ULL < evaluationKeep;
+                }, {"Index"})
+                .Filter([histogramKeep, randomSeed](ULong64_t index) {
+                    return (index * 3571ULL + randomSeed) % 10000ULL < histogramKeep;
+                }, {"Index"});
+
+            ModelsEvaluationGnnNnBdt(commonHistogramDf, gnnPrediction, nnPrediction, bdtPrediction);
+        }
+        
         logElapsedTime("MlRun complete");
         return;
     }
@@ -1825,6 +2208,11 @@ void MlRun()
                 TParameter<double>(key.c_str(), sumGenWeights[i]).Write();
             }
         }
+
+        SaveGraphFiles(selectedTraining, testingNode, graphTrainFile, graphValidationFile, graphTestFile, selectValidation);
+
+        PrintTreeEntryCounts("Local prepared event counts:", "Events", {trainFile, validationFile, evaluationFile});
+
         logElapsedTime("Local NN datasets saved");
         return;
     }

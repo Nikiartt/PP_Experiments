@@ -1,0 +1,110 @@
+Drell-Yan NN run 212
+
+[BDT model parameters]
+Method: BDTG
+Boost type: Gradient
+Number of trees: 6
+Maximum depth: 50
+Minimum node size [%]: 0.001
+Bagged sample fraction: 0.05
+Number of cuts: 30
+Shrinkage: 0.01
+Random seed: 1
+Decision threshold: 0
+[Graph GNN model parameters]
+Method: Graph convolutional neural network
+Device: CPU
+Graph convolution layers: 2 x 64
+Connected layers: 64, 32, 1
+Optimizer: Adam
+Loss: BCEWithLogitsLoss
+Input normalization: Training graph node and global means and scales
+Epochs: 10
+Early stopping patience: 6
+Batch size: 512
+Learning rate: 0.001
+Weight decay: 0.0001
+Dropout probability: 0.1
+Random seed: 1
+Decision threshold: 0.5
+Model file: MlTemp/GNN/DrellYan_GCN_4files_D50pct_V20pct_E100pct_E10_B512_LR0p001_DO0p10000000000000001_S1.pt
+Training graph file: MlTemp/GraphDY_Integrated/DY_train_4files_D50pct_V20pct_E100pct_graphs.root
+Validation graph file: MlTemp/GraphDY_Integrated/DY_validation_4files_D50pct_V20pct_E100pct_graphs.root
+Test graph file: MlTemp/GraphDY_Integrated/DY_test_4files_D50pct_V20pct_E100pct_graphs.root
+
+--- GNN TRAINING ---
+GNN training graphs: 495591
+GNN validation graphs: 123924
+GNN epoch: 1
+GNN training loss: 0.239769
+GNN validation loss: 0.19465
+GNN validation accuracy: 0.923502
+GNN validation precision: 0.925274
+GNN epoch: 2
+GNN training loss: 0.194456
+GNN validation loss: 0.183204
+GNN validation accuracy: 0.927439
+GNN validation precision: 0.91863
+GNN epoch: 3
+GNN training loss: 0.187273
+GNN validation loss: 0.178142
+GNN validation accuracy: 0.929521
+GNN validation precision: 0.925027
+GNN epoch: 4
+GNN training loss: 0.182958
+GNN validation loss: 0.174439
+GNN validation accuracy: 0.931167
+GNN validation precision: 0.925119
+GNN epoch: 5
+GNN training loss: 0.179844
+GNN validation loss: 0.172515
+GNN validation accuracy: 0.93141
+GNN validation precision: 0.922213
+GNN epoch: 6
+GNN training loss: 0.177342
+GNN validation loss: 0.170646
+GNN validation accuracy: 0.932418
+GNN validation precision: 0.923974
+GNN epoch: 7
+GNN training loss: 0.17546
+GNN validation loss: 0.170368
+GNN validation accuracy: 0.932499
+GNN validation precision: 0.938654
+GNN epoch: 8
+GNN training loss: 0.173655
+GNN validation loss: 0.169892
+GNN validation accuracy: 0.931668
+GNN validation precision: 0.941338
+GNN epoch: 9
+GNN training loss: 0.172045
+GNN validation loss: 0.165718
+GNN validation accuracy: 0.93421
+GNN validation precision: 0.931223
+GNN epoch: 10
+GNN training loss: 0.170965
+GNN validation loss: 0.164673
+GNN validation accuracy: 0.934468
+GNN validation precision: 0.928806
+GNN best epoch: 10
+GNN model file: MlTemp/GNN/DrellYan_GCN_4files_D50pct_V20pct_E100pct_E10_B512_LR0p001_DO0p10000000000000001_S1.pt
+Good JSON run count: 423
+First JSON run: 273150
+First JSON run lumi-range count: 1
+Unique certified luminosity blocks: 1471
+Integrated luminosity [fb^-1]: 0.271945
+Good JSON run count: 423
+First JSON run: 273150
+First JSON run lumi-range count: 1
+
+--- GNN TEST RESULTS ---
+GNN model file: MlTemp/GNN/DrellYan_GCN_4files_D50pct_V20pct_E100pct_E10_B512_LR0p001_DO0p10000000000000001_S1.pt
+GNN test events: 531535
+GNN decision threshold: 0.5
+GNN test loss: 0.164951
+GNN test accuracy: 0.934906
+GNN test precision: 0.930344
+GNN test TP: 297283
+GNN test TN: 199652
+GNN test FP: 22258
+GNN test FN: 12342
+MlRun complete elapsed time: 2943.72 s

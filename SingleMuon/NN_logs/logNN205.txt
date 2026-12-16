@@ -1,0 +1,52 @@
+Drell-Yan NN run 205
+
+[BDT model parameters]
+Method: BDTG
+Boost type: Gradient
+Number of trees: 6
+Maximum depth: 50
+Minimum node size [%]: 0.001
+Bagged sample fraction: 0.05
+Number of cuts: 30
+Shrinkage: 0.01
+Random seed: 1
+Decision threshold: 0
+[Graph GNN model parameters]
+Method: Graph convolutional neural network
+Device: CPU
+Graph convolution layers: 2 x 64
+Connected layers: 64, 32, 1
+Optimizer: Adam
+Loss: BCEWithLogitsLoss
+Input normalization: Training graph node and global means and scales
+Epochs: 30
+Early stopping patience: 6
+Batch size: 128
+Learning rate: 0.001
+Weight decay: 0.0001
+Dropout probability: 0.1
+Random seed: 1
+Decision threshold: 0.5
+Model file: MlTemp/GNN/DrellYan_GCN_4files_D50pct_V20pct_E100pct_E30_B128_LR0p001_DO0p10000000000000001_S1.pt
+Training graph file: MlTemp/GraphDY_Integrated/DY_train_4files_D50pct_V20pct_E100pct_graphs.root
+Validation graph file: MlTemp/GraphDY_Integrated/DY_validation_4files_D50pct_V20pct_E100pct_graphs.root
+Test graph file: MlTemp/GraphDY_Integrated/DY_test_4files_D50pct_V20pct_E100pct_graphs.root
+
+--- GNN TRAINING ---
+GNN training graphs: 495591
+GNN validation graphs: 123924
+GNN epoch: 1
+GNN training loss: 0.212442
+GNN validation loss: 0.182367
+GNN validation accuracy: 0.92815
+GNN validation precision: 0.922279
+GNN epoch: 2
+GNN training loss: 0.185023
+GNN validation loss: 0.179526
+GNN validation accuracy: 0.929255
+GNN validation precision: 0.916697
+GNN epoch: 3
+GNN training loss: 0.179321
+GNN validation loss: 0.171961
+GNN validation accuracy: 0.93195
+GNN validation precision: 0.92278

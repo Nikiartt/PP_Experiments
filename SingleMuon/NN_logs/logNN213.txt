@@ -1,0 +1,65 @@
+Drell-Yan NN run 213
+
+[NN model parameters]
+Method: LibTorch dense neural network
+Device: CPU
+Optimizer: Adam
+Loss: BCEWithLogitsLoss
+Activation: ReLU
+Input normalization: Training mean and standard deviation
+Hidden layers: 4
+Hidden layer 1 neurons: 128
+Hidden layer 2 neurons: 128
+Hidden layer 3 neurons: 64
+Hidden layer 4 neurons: 32
+Epochs: 100
+Batch size: 1024
+Learning rate: 0.0007
+Weight decay: 0
+Dropout probability: 0
+Random seed: 1
+Decision threshold: 0.5
+Model file: MlTemp/DrellYan_NN_Adam_WeightedBCE.pt
+Early stopping: 1
+Early stopping patience: 8
+Early stopping minimum validation-loss improvement: 0.0001
+Positive class weight: 1
+Negative class weight: 1
+Evaluation usage [%]: 100
+Loss: Weighted BCE
+Positive class weight: 1
+Negative class weight: 1
+[Graph GNN model parameters]
+Method: Graph convolutional neural network
+Device: CPU
+Graph convolution layers: 2 x 64
+Connected layers: 64, 32, 1
+Optimizer: Adam
+Loss: BCEWithLogitsLoss
+Input normalization: Training graph node and global means and scales
+Epochs: 10
+Early stopping patience: 6
+Batch size: 512
+Learning rate: 0.001
+Weight decay: 0.0001
+Dropout probability: 0.1
+Random seed: 1
+Decision threshold: 0.5
+Model file: MlTemp/GNN/DrellYan_GCN_4files_D50pct_V20pct_E100pct_E10_B512_LR0p001_DO0p10000000000000001_S1.pt
+Training graph file: MlTemp/GraphDY_Integrated/DY_train_4files_D50pct_V20pct_E100pct_graphs.root
+Validation graph file: MlTemp/GraphDY_Integrated/DY_validation_4files_D50pct_V20pct_E100pct_graphs.root
+Test graph file: MlTemp/GraphDY_Integrated/DY_test_4files_D50pct_V20pct_E100pct_graphs.root
+
+--- GNN TRAINING ---
+GNN training graphs: 495591
+GNN validation graphs: 123924
+GNN epoch: 1
+GNN training loss: 0.239769
+GNN validation loss: 0.19465
+GNN validation accuracy: 0.923502
+GNN validation precision: 0.925274
+GNN epoch: 2
+GNN training loss: 0.194456
+GNN validation loss: 0.183204
+GNN validation accuracy: 0.927439
+GNN validation precision: 0.91863

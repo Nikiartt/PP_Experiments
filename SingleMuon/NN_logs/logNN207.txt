@@ -1,0 +1,77 @@
+Drell-Yan NN run 207
+
+[BDT model parameters]
+Method: BDTG
+Boost type: Gradient
+Number of trees: 6
+Maximum depth: 50
+Minimum node size [%]: 0.001
+Bagged sample fraction: 0.05
+Number of cuts: 30
+Shrinkage: 0.01
+Random seed: 1
+Decision threshold: 0
+[Graph GNN model parameters]
+Method: Graph convolutional neural network
+Device: CPU
+Graph convolution layers: 2 x 64
+Connected layers: 64, 32, 1
+Optimizer: Adam
+Loss: BCEWithLogitsLoss
+Input normalization: Training graph node and global means and scales
+Epochs: 5
+Early stopping patience: 6
+Batch size: 512
+Learning rate: 0.001
+Weight decay: 0.0001
+Dropout probability: 0.1
+Random seed: 1
+Decision threshold: 0.5
+Model file: MlTemp/GNN/DrellYan_GCN_4files_D5pct_V20pct_E10pct_E5_B512_LR0p001_DO0p10000000000000001_S1.pt
+Training graph file: MlTemp/GraphDY_Integrated/DY_train_4files_D5pct_V20pct_E10pct_graphs.root
+Validation graph file: MlTemp/GraphDY_Integrated/DY_validation_4files_D5pct_V20pct_E10pct_graphs.root
+Test graph file: MlTemp/GraphDY_Integrated/DY_test_4files_D5pct_V20pct_E10pct_graphs.root
+
+--- GNN TRAINING ---
+GNN training graphs: 49500
+GNN validation graphs: 12419
+GNN epoch: 1
+GNN training loss: 0.413944
+GNN validation loss: 0.244437
+GNN validation accuracy: 0.904904
+GNN validation precision: 0.899775
+GNN epoch: 2
+GNN training loss: 0.242194
+GNN validation loss: 0.232014
+GNN validation accuracy: 0.910943
+GNN validation precision: 0.906958
+GNN epoch: 3
+GNN training loss: 0.232935
+GNN validation loss: 0.227442
+GNN validation accuracy: 0.911829
+GNN validation precision: 0.908072
+GNN epoch: 4
+GNN training loss: 0.226983
+GNN validation loss: 0.220544
+GNN validation accuracy: 0.915372
+GNN validation precision: 0.905169
+GNN epoch: 5
+GNN training loss: 0.219934
+GNN validation loss: 0.214689
+GNN validation accuracy: 0.917385
+GNN validation precision: 0.908803
+GNN best epoch: 5
+GNN model file: MlTemp/GNN/DrellYan_GCN_4files_D5pct_V20pct_E10pct_E5_B512_LR0p001_DO0p10000000000000001_S1.pt
+
+--- GNN TEST RESULTS ---
+GNN model file: MlTemp/GNN/DrellYan_GCN_4files_D5pct_V20pct_E10pct_E5_B512_LR0p001_DO0p10000000000000001_S1.pt
+GNN test events: 531535
+GNN decision threshold: 0.5
+GNN test loss: 0.21501
+GNN test accuracy: 0.917108
+GNN test precision: 0.909546
+GNN test TP: 294892
+GNN test TN: 192583
+GNN test FP: 29327
+GNN test FN: 14733
+GNN-only run complete elapsed time: 247.998 s

@@ -1,0 +1,163 @@
+Drell-Yan NN run 202
+
+GNN epoch: 1
+GNN training loss: 0.46637
+GNN validation loss: 0.299238
+GNN validation accuracy: 0.891736
+GNN validation precision: 0.862883
+GNN epoch: 2
+GNN training loss: 0.254974
+GNN validation loss: 0.249794
+GNN validation accuracy: 0.902893
+GNN validation precision: 0.896528
+GNN epoch: 3
+GNN training loss: 0.243005
+GNN validation loss: 0.252583
+GNN validation accuracy: 0.90124
+GNN validation precision: 0.914939
+GNN epoch: 4
+GNN training loss: 0.237709
+GNN validation loss: 0.243075
+GNN validation accuracy: 0.906198
+GNN validation precision: 0.900889
+GNN epoch: 5
+GNN training loss: 0.232878
+GNN validation loss: 0.240552
+GNN validation accuracy: 0.908264
+GNN validation precision: 0.900136
+GNN epoch: 6
+GNN training loss: 0.229615
+GNN validation loss: 0.246492
+GNN validation accuracy: 0.904545
+GNN validation precision: 0.916014
+GNN epoch: 7
+GNN training loss: 0.227023
+GNN validation loss: 0.235329
+GNN validation accuracy: 0.91157
+GNN validation precision: 0.903401
+GNN epoch: 8
+GNN training loss: 0.222852
+GNN validation loss: 0.232932
+GNN validation accuracy: 0.911983
+GNN validation precision: 0.906785
+GNN epoch: 9
+GNN training loss: 0.218688
+GNN validation loss: 0.233711
+GNN validation accuracy: 0.909091
+GNN validation precision: 0.895973
+GNN epoch: 10
+GNN training loss: 0.21637
+GNN validation loss: 0.233633
+GNN validation accuracy: 0.909504
+GNN validation precision: 0.920285
+GNN epoch: 11
+GNN training loss: 0.214381
+GNN validation loss: 0.236627
+GNN validation accuracy: 0.91157
+GNN validation precision: 0.887582
+GNN epoch: 12
+GNN training loss: 0.214181
+GNN validation loss: 0.226531
+GNN validation accuracy: 0.914876
+GNN validation precision: 0.898
+GNN epoch: 13
+GNN training loss: 0.207289
+GNN validation loss: 0.218223
+GNN validation accuracy: 0.914876
+GNN validation precision: 0.906122
+GNN epoch: 14
+GNN training loss: 0.203701
+GNN validation loss: 0.220332
+GNN validation accuracy: 0.916942
+GNN validation precision: 0.927299
+GNN epoch: 15
+GNN training loss: 0.199542
+GNN validation loss: 0.215928
+GNN validation accuracy: 0.91405
+GNN validation precision: 0.902703
+GNN epoch: 16
+GNN training loss: 0.199446
+GNN validation loss: 0.216573
+GNN validation accuracy: 0.919008
+GNN validation precision: 0.925141
+GNN epoch: 17
+GNN training loss: 0.197462
+GNN validation loss: 0.216095
+GNN validation accuracy: 0.915702
+GNN validation precision: 0.900268
+GNN epoch: 18
+GNN training loss: 0.197371
+GNN validation loss: 0.216677
+GNN validation accuracy: 0.916942
+GNN validation precision: 0.903161
+GNN epoch: 19
+GNN training loss: 0.195784
+GNN validation loss: 0.214624
+GNN validation accuracy: 0.918595
+GNN validation precision: 0.912269
+GNN epoch: 20
+GNN training loss: 0.192951
+GNN validation loss: 0.215793
+GNN validation accuracy: 0.915702
+GNN validation precision: 0.918768
+GNN epoch: 21
+GNN training loss: 0.190734
+GNN validation loss: 0.213067
+GNN validation accuracy: 0.916116
+GNN validation precision: 0.897147
+GNN epoch: 22
+GNN training loss: 0.191932
+GNN validation loss: 0.20649
+GNN validation accuracy: 0.919008
+GNN validation precision: 0.912894
+GNN epoch: 23
+GNN training loss: 0.188824
+GNN validation loss: 0.212273
+GNN validation accuracy: 0.917355
+GNN validation precision: 0.901606
+GNN epoch: 24
+GNN training loss: 0.188028
+GNN validation loss: 0.210681
+GNN validation accuracy: 0.918182
+GNN validation precision: 0.910519
+GNN epoch: 25
+GNN training loss: 0.185232
+GNN validation loss: 0.208902
+GNN validation accuracy: 0.919421
+GNN validation precision: 0.931281
+GNN epoch: 26
+GNN training loss: 0.185512
+GNN validation loss: 0.209488
+GNN validation accuracy: 0.921074
+GNN validation precision: 0.929638
+GNN epoch: 27
+GNN training loss: 0.18295
+GNN validation loss: 0.208629
+GNN validation accuracy: 0.917355
+GNN validation precision: 0.929799
+GNN epoch: 28
+GNN training loss: 0.181735
+GNN validation loss: 0.201227
+GNN validation accuracy: 0.922314
+GNN validation precision: 0.921419
+GNN epoch: 29
+GNN training loss: 0.178427
+GNN validation loss: 0.204974
+GNN validation accuracy: 0.919835
+GNN validation precision: 0.913014
+GNN epoch: 30
+GNN training loss: 0.179131
+GNN validation loss: 0.209909
+GNN validation accuracy: 0.917355
+GNN validation precision: 0.895257
+
+--- GNN HELD-OUT TEST RESULTS ---
+GNN best epoch: 28
+GNN test accuracy: 0.921129
+GNN test precision: 0.919637
+GNN test TP: 2838
+GNN test TN: 1927
+GNN test FP: 248
+GNN test FN: 160
+GNN model file: MlTemp/GNN/DrellYan_GCN.pt
+GNN run complete elapsed time: 120.591 s
